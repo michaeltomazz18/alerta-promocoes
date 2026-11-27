@@ -1,3 +1,5 @@
+import { mediana } from "./historico.ts";
+
 // Busca por nome no Google Shopping (via SerpApi) e escolhe a oferta mais barata compatível
 export type Oferta = { preco: number; titulo: string; loja: string; url: string };
 
@@ -7,9 +9,9 @@ const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLo
 const DESCARTAR = ["usado", "seminovo", "recondicionado", "remanufaturado", "open box"];
 
 // deno-lint-ignore no-explicit-any
-export function escolherOferta(resultados: any[], consulta: string, alvo: number): Oferta | null {
+export function escolherOferta(resultados: any[], consulta: string, alvo: number | null): Oferta | null {
   const termos = normalizar(consulta).split(" ");
-  let melhor: Oferta | null = null;
+  const compativeis: Oferta[] = [];
   for (const r of resultados) {
     const titulo = String(r.title ?? "");
     const palavras = ` ${normalizar(titulo)} `;
@@ -18,14 +20,15 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
     if (!(preco > 0) || !url.startsWith("https://") || r.second_hand_condition) continue;
     if (!termos.every((t) => palavras.includes(` ${t} `))) continue;
     if (DESCARTAR.some((d) => palavras.includes(` ${d} `) && !termos.includes(d))) continue;
-    // muito abaixo do alvo costuma ser acessório, anúncio errado ou golpe
-    if (preco < alvo * 0.4) continue;
-    if (!melhor || preco < melhor.preco) melhor = { preco, titulo, loja: String(r.source ?? "Loja"), url };
+    compativeis.push({ preco, titulo, loja: String(r.source ?? "Loja"), url });
   }
-  return melhor;
+  if (!compativeis.length) return null;
+  // muito abaixo do esperado costuma ser acessório, anúncio errado ou golpe
+  const piso = alvo != null ? alvo * 0.4 : mediana(compativeis.map((o) => o.preco)) * 0.5;
+  return compativeis.filter((o) => o.preco >= piso).sort((a, b) => a.preco - b.preco)[0] ?? null;
 }
 
-export async function buscarPorNome(consulta: string, alvo: number, chave: string): Promise<Oferta | null> {
+export async function buscarPorNome(consulta: string, alvo: number | null, chave: string): Promise<Oferta | null> {
   const p = new URLSearchParams({
     engine: "google_shopping", q: consulta, gl: "br", hl: "pt-br", google_domain: "google.com.br", api_key: chave,
   });

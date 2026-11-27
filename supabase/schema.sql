@@ -61,3 +61,6 @@ alter table public.promo_itens alter column url drop not null;
 alter table public.promo_itens add column oferta_loja text, add column oferta_titulo text, add column oferta_url text;
 alter table public.promo_itens add constraint promo_busca_exige_alvo check (url is not null or preco_alvo is not null);
 alter table public.promo_config add column serpapi_key text check (serpapi_key ~ '^[A-Za-z0-9]{20,128}$');
+
+-- Preço-alvo passa a ser opcional também na busca por nome (comparação com o histórico)
+alter table public.promo_itens drop constraint promo_busca_exige_alvo;

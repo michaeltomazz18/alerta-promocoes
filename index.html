@@ -47,10 +47,10 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <h2>Monitorar um produto</h2>
       <label>Nome<input name="nome" maxlength="150" placeholder="Ex.: SSD NVMe 1TB" required></label>
       <label>Link do produto (deixe vazio para buscar pelo nome no Google Shopping)<input name="url" type="url" placeholder="https://..."></label>
-      <p class="mu">Na busca por nome, use um nome específico (ex.: SSD Kingston NV3 1TB). O preço-alvo é obrigatório.</p>
+      <p class="mu">Na busca por nome, use um nome específico (ex.: SSD Kingston NV3 1TB). Sem preço-alvo, o radar compara com o histórico e começa a avisar depois de 3 dias com preço registrado.</p>
       <div class="dois">
-        <label>Preço-alvo em R$ (opcional com link)<input name="alvo" inputmode="decimal" placeholder="Ex.: 349,90"></label>
-        <label>Sem preço-alvo, avisar se cair (%)<input name="queda" type="number" min="1" max="90" value="5" required></label>
+        <label>Preço-alvo em R$ (opcional)<input name="alvo" inputmode="decimal" placeholder="Ex.: 349,90"></label>
+        <label>Sem preço-alvo: avisar se ficar abaixo do habitual (%)<input name="queda" type="number" min="1" max="90" value="5" required></label>
       </div>
       <button>Adicionar</button>
     </form>
@@ -117,8 +117,8 @@ function cartao(i) {
     i.oferta_titulo && el("div", { className: "mu", textContent: i.oferta_titulo }),
     el("div", { className: "preco", textContent: i.preco_atual != null ? reais(i.preco_atual) : "Sem preço ainda" }),
     el("div", { className: "mu", textContent:
-      (i.preco_alvo != null ? `Alvo: ${reais(i.preco_alvo)}` : `Avisar se cair ${Number(i.queda_minima)}%`) +
-      (i.preco_referencia != null ? ` · Preço inicial: ${reais(i.preco_referencia)}` : "") +
+      (i.preco_alvo != null ? `Alvo: ${reais(i.preco_alvo)}` : `Avisar se ficar ${Number(i.queda_minima)}% abaixo do habitual`) +
+      (i.preco_referencia != null ? ` · Preço habitual: ${reais(i.preco_referencia)}` : "") +
       (i.verificado_em ? ` · Verificado em ${new Date(i.verificado_em).toLocaleString("pt-BR")}` : "") }),
     i.erro && el("div", { className: "er", textContent: i.erro }),
     el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, excluir));
@@ -160,7 +160,6 @@ $("fItem").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target;
       alvo = Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
       if (!(alvo > 0)) throw new Error("Preço-alvo inválido");
     }
-    if (!url && alvo == null) throw new Error("Na busca por nome, informe o preço-alvo");
     const r = await sb.from("promo_itens").insert({ nome: f.nome.value.trim(), url: url || null, preco_alvo: alvo, queda_minima: Number(f.queda.value) }).select("id").single();
     ok(r); f.reset(); await carregar(); aviso("Produto salvo. Buscando o preço…");
     await chamar({ item_id: r.data.id }); await carregar();

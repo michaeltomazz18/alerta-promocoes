@@ -1,6 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { extrairPreco } from "./preco.ts";
 import { buscarPorNome, type Oferta } from "./busca.ts";
+import { DIAS_MINIMOS, precoHabitual } from "./historico.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const cors = {
@@ -75,7 +76,7 @@ async function verificar(item: any, webhook?: string, chave?: string) {
     } else if (!chave) {
       erro = "Configure a chave do SerpApi para buscar por nome";
     } else {
-      oferta = await buscarPorNome(item.nome, Number(item.preco_alvo), chave);
+      oferta = await buscarPorNome(item.nome, item.preco_alvo == null ? null : Number(item.preco_alvo), chave);
       preco = oferta?.preco ?? null;
       if (!preco) erro = "Nenhuma oferta compatível. Tente um nome mais curto";
     }
@@ -84,16 +85,22 @@ async function verificar(item: any, webhook?: string, chave?: string) {
     await db.from("promo_itens").update({ erro, verificado_em: agora }).eq("id", item.id);
     return;
   }
-  const ref = Number(item.preco_referencia ?? preco);
+  const desde = new Date(Date.now() - 60 * 86400_000).toISOString();
+  const { data: leituras, error: falha } = await db.from("promo_precos").select("preco,em")
+    .eq("item_id", item.id).gte("em", desde).order("em", { ascending: false }).limit(1000);
+  if (falha) return; // sem histórico confiável, tenta de novo na próxima verificação
+  const habitual = precoHabitual(leituras ?? []);
+  const ref = habitual.valor;
   const alvo = item.preco_alvo == null ? null : Number(item.preco_alvo);
-  const emPromo = alvo != null ? preco <= alvo : preco <= ref * (1 - Number(item.queda_minima) / 100);
+  const emPromo = alvo != null ? preco <= alvo
+    : ref != null && habitual.dias >= DIAS_MINIMOS && preco <= ref * (1 - Number(item.queda_minima) / 100);
   let avisado = item.preco_avisado == null ? null : Number(item.preco_avisado);
   if (!emPromo) avisado = null;
   else if (avisado == null || preco < avisado) {
     if (!webhook) erro = "Em promoção, mas o webhook do Discord não está configurado";
     else {
       try {
-        const motivo = alvo != null ? `Seu preço-alvo: ${reais(alvo)}` : `Queda de ${Math.round((1 - preco / ref) * 100)}% sobre ${reais(ref)}`;
+        const motivo = alvo != null ? `Seu preço-alvo: ${reais(alvo)}` : `${Math.round((1 - preco / ref!) * 100)}% abaixo do preço habitual de ${reais(ref!)} (${habitual.dias} dias de histórico)`;
         const onde = oferta ? `Loja: ${oferta.loja}\nAnúncio: ${oferta.titulo.slice(0, 200)}\n` : "";
         await discord(webhook, `🔥 **Promoção: ${item.nome}**\nAgora: **${reais(preco)}**\n${motivo}\n${onde}${item.url ?? oferta?.url}`);
         avisado = preco;
