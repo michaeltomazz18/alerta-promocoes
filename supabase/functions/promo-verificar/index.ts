@@ -1,5 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { extrairPreco } from "./preco.ts";
+import { buscarPorNome, type Oferta } from "./busca.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const cors = {
@@ -62,13 +63,22 @@ async function discord(webhook: string, content: string) {
 }
 
 // deno-lint-ignore no-explicit-any
-async function verificar(item: any, webhook?: string) {
+async function verificar(item: any, webhook?: string, chave?: string) {
   const agora = new Date().toISOString();
   let preco: number | null = null;
   let erro: string | null = null;
+  let oferta: Oferta | null = null;
   try {
-    preco = extrairPreco(await baixar(item.url));
-    if (!preco) erro = "Preço não encontrado na página (produto esgotado ou loja não compatível)";
+    if (item.url) {
+      preco = extrairPreco(await baixar(item.url));
+      if (!preco) erro = "Preço não encontrado na página (produto esgotado ou loja não compatível)";
+    } else if (!chave) {
+      erro = "Configure a chave do SerpApi para buscar por nome";
+    } else {
+      oferta = await buscarPorNome(item.nome, Number(item.preco_alvo), chave);
+      preco = oferta?.preco ?? null;
+      if (!preco) erro = "Nenhuma oferta compatível. Tente um nome mais curto";
+    }
   } catch (e) { erro = (e as Error).message.slice(0, 200); }
   if (!preco) {
     await db.from("promo_itens").update({ erro, verificado_em: agora }).eq("id", item.id);
@@ -84,12 +94,14 @@ async function verificar(item: any, webhook?: string) {
     else {
       try {
         const motivo = alvo != null ? `Seu preço-alvo: ${reais(alvo)}` : `Queda de ${Math.round((1 - preco / ref) * 100)}% sobre ${reais(ref)}`;
-        await discord(webhook, `🔥 **Promoção: ${item.nome}**\nAgora: **${reais(preco)}**\n${motivo}\n${item.url}`);
+        const onde = oferta ? `Loja: ${oferta.loja}\nAnúncio: ${oferta.titulo.slice(0, 200)}\n` : "";
+        await discord(webhook, `🔥 **Promoção: ${item.nome}**\nAgora: **${reais(preco)}**\n${motivo}\n${onde}${item.url ?? oferta?.url}`);
         avisado = preco;
       } catch (e) { erro = "Falha ao avisar no Discord: " + (e as Error).message.slice(0, 120); }
     }
   }
   await db.from("promo_itens").update({
+    oferta_loja: oferta?.loja ?? null, oferta_titulo: oferta?.titulo ?? null, oferta_url: oferta?.url ?? null,
     preco_atual: preco, preco_referencia: ref, preco_avisado: avisado, verificado_em: agora, erro,
   }).eq("id", item.id);
   await db.from("promo_precos").insert({ item_id: item.id, preco });
@@ -127,17 +139,22 @@ Deno.serve(async (req) => {
   let q = db.from("promo_itens").select("*").eq("ativo", true).order("verificado_em", { nullsFirst: true }).limit(60);
   if (usuario) q = q.eq("user_id", usuario);
   if (typeof corpo.item_id === "string") q = q.eq("id", corpo.item_id);
+  else {
+    // buscas por nome gastam cota do SerpApi: no máximo uma vez por dia
+    const ontem = new Date(Date.now() - 23 * 3600_000).toISOString();
+    q = q.or(`url.not.is.null,verificado_em.is.null,verificado_em.lt.${ontem}`);
+  }
   const { data: itens, error } = await q;
   if (error) return json({ erro: "Falha ao ler itens" }, 500);
 
   const { data: configs } = await db.from("promo_config").select("*");
-  const hooks = new Map((configs ?? []).map((c) => [c.user_id, c.discord_webhook]));
+  const porUsuario = new Map((configs ?? []).map((c) => [c.user_id, c]));
 
   const inicio = Date.now();
   let feitos = 0;
   for (let i = 0; i < itens.length && Date.now() - inicio < 100_000; i += 5) {
     const lote = itens.slice(i, i + 5);
-    await Promise.allSettled(lote.map((it) => verificar(it, hooks.get(it.user_id))));
+    await Promise.allSettled(lote.map((it) => verificar(it, porUsuario.get(it.user_id)?.discord_webhook, porUsuario.get(it.user_id)?.serpapi_key)));
     feitos += lote.length;
   }
   return json({ ok: true, verificados: feitos });

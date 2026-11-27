@@ -1,6 +1,6 @@
 # Radar de Promoções
 
-Cadastre o link de um produto e receba um aviso no Discord quando ele entrar em promoção.
+Cadastre o link ou o nome de um produto (busca no Google Shopping via SerpApi) e receba um aviso no Discord quando ele entrar em promoção.
 
 ## Publicar (GitHub Pages)
 Settings → Pages → Source: "Deploy from a branch" → `main` / `(root)`.

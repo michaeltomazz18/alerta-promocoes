@@ -55,3 +55,9 @@ select cron.schedule('promo-verificar-precos', '17 */3 * * *', $$
     headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',(select valor from public.promo_segredo where id = 1)),
     body := '{}'::jsonb, timeout_milliseconds := 120000);
 $$);
+
+-- Busca por nome
+alter table public.promo_itens alter column url drop not null;
+alter table public.promo_itens add column oferta_loja text, add column oferta_titulo text, add column oferta_url text;
+alter table public.promo_itens add constraint promo_busca_exige_alvo check (url is not null or preco_alvo is not null);
+alter table public.promo_config add column serpapi_key text check (serpapi_key ~ '^[A-Za-z0-9]{20,128}$');
