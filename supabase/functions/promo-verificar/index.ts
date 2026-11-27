@@ -1,0 +1,144 @@
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { extrairPreco } from "./preco.ts";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-cron-secret",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const reais = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+// Só aceita páginas https em domínios públicos
+function validarUrl(u: string): URL {
+  const url = new URL(u);
+  const h = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || url.port || !h.includes(".") || h.includes(":") ||
+      /^[\d.]+$/.test(h) || /\.(local|internal|localhost)\.?$/.test(h)) throw new Error("Link não permitido");
+  return url;
+}
+
+async function baixar(link: string): Promise<string> {
+  let url = validarUrl(link);
+  const signal = AbortSignal.timeout(15000);
+  for (let i = 0; i < 6; i++) {
+    const r = await fetch(url, {
+      redirect: "manual", signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "pt-BR,pt;q=0.9",
+      },
+    });
+    const destino = r.headers.get("location");
+    if (r.status >= 300 && r.status < 400 && destino) {
+      await r.body?.cancel();
+      url = validarUrl(new URL(destino, url).href);
+      continue;
+    }
+    if (!r.ok || !r.body) { await r.body?.cancel(); throw new Error(`A loja respondeu com erro ${r.status} (pode estar bloqueando robôs)`); }
+    const partes: string[] = [];
+    const dec = new TextDecoder();
+    let tam = 0;
+    for await (const c of r.body) {
+      partes.push(dec.decode(c, { stream: true }));
+      if ((tam += c.length) > 4_000_000) break;
+    }
+    return partes.join("");
+  }
+  throw new Error("Redirecionamentos demais");
+}
+
+async function discord(webhook: string, content: string) {
+  const r = await fetch(webhook, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+  });
+  await r.body?.cancel();
+  if (!r.ok) throw new Error(`Discord respondeu ${r.status}`);
+}
+
+// deno-lint-ignore no-explicit-any
+async function verificar(item: any, webhook?: string) {
+  const agora = new Date().toISOString();
+  let preco: number | null = null;
+  let erro: string | null = null;
+  try {
+    preco = extrairPreco(await baixar(item.url));
+    if (!preco) erro = "Preço não encontrado na página (produto esgotado ou loja não compatível)";
+  } catch (e) { erro = (e as Error).message.slice(0, 200); }
+  if (!preco) {
+    await db.from("promo_itens").update({ erro, verificado_em: agora }).eq("id", item.id);
+    return;
+  }
+  const ref = Number(item.preco_referencia ?? preco);
+  const alvo = item.preco_alvo == null ? null : Number(item.preco_alvo);
+  const emPromo = alvo != null ? preco <= alvo : preco <= ref * (1 - Number(item.queda_minima) / 100);
+  let avisado = item.preco_avisado == null ? null : Number(item.preco_avisado);
+  if (!emPromo) avisado = null;
+  else if (avisado == null || preco < avisado) {
+    if (!webhook) erro = "Em promoção, mas o webhook do Discord não está configurado";
+    else {
+      try {
+        const motivo = alvo != null ? `Seu preço-alvo: ${reais(alvo)}` : `Queda de ${Math.round((1 - preco / ref) * 100)}% sobre ${reais(ref)}`;
+        await discord(webhook, `🔥 **Promoção: ${item.nome}**\nAgora: **${reais(preco)}**\n${motivo}\n${item.url}`);
+        avisado = preco;
+      } catch (e) { erro = "Falha ao avisar no Discord: " + (e as Error).message.slice(0, 120); }
+    }
+  }
+  await db.from("promo_itens").update({
+    preco_atual: preco, preco_referencia: ref, preco_avisado: avisado, verificado_em: agora, erro,
+  }).eq("id", item.id);
+  await db.from("promo_precos").insert({ item_id: item.id, preco });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ erro: "Método não permitido" }, 405);
+
+  // Autenticação: agendamento (segredo) ou usuário dono logado
+  let usuario: string | null = null;
+  const segredo = req.headers.get("x-cron-secret");
+  if (segredo) {
+    const { data } = await db.from("promo_segredo").select("valor").single();
+    if (data?.valor !== segredo) return json({ erro: "Não autorizado" }, 401);
+  } else {
+    const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+    const { data } = await db.auth.getUser(token);
+    if (!data.user) return json({ erro: "Não autorizado" }, 401);
+    const { data: dono } = await db.from("promo_donos").select("user_id").eq("user_id", data.user.id).maybeSingle();
+    if (!dono) return json({ erro: "Não autorizado" }, 403);
+    usuario = data.user.id;
+  }
+
+  const corpo = await req.json().catch(() => ({}));
+
+  if (usuario && corpo.testar) {
+    const { data } = await db.from("promo_config").select("discord_webhook").eq("user_id", usuario).maybeSingle();
+    if (!data?.discord_webhook) return json({ erro: "Salve o webhook primeiro" }, 400);
+    try { await discord(data.discord_webhook, "✅ Alerta de promoções conectado!"); }
+    catch (e) { return json({ erro: (e as Error).message }, 502); }
+    return json({ ok: true });
+  }
+
+  let q = db.from("promo_itens").select("*").eq("ativo", true).order("verificado_em", { nullsFirst: true }).limit(60);
+  if (usuario) q = q.eq("user_id", usuario);
+  if (typeof corpo.item_id === "string") q = q.eq("id", corpo.item_id);
+  const { data: itens, error } = await q;
+  if (error) return json({ erro: "Falha ao ler itens" }, 500);
+
+  const { data: configs } = await db.from("promo_config").select("*");
+  const hooks = new Map((configs ?? []).map((c) => [c.user_id, c.discord_webhook]));
+
+  const inicio = Date.now();
+  let feitos = 0;
+  for (let i = 0; i < itens.length && Date.now() - inicio < 100_000; i += 5) {
+    const lote = itens.slice(i, i + 5);
+    await Promise.allSettled(lote.map((it) => verificar(it, hooks.get(it.user_id))));
+    feitos += lote.length;
+  }
+  return json({ ok: true, verificados: feitos });
+});

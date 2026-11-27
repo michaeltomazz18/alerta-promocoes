@@ -1,0 +1,57 @@
+-- Estrutura do Radar de Promoções (já aplicada no Supabase). O usuário de login não está incluído.
+create table public.promo_donos (user_id uuid primary key references auth.users(id) on delete cascade);
+
+create table public.promo_itens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nome text not null check (char_length(nome) between 1 and 150),
+  url text not null check (url ~* '^https://' and char_length(url) <= 2000),
+  preco_alvo numeric(12,2) check (preco_alvo > 0),
+  queda_minima numeric(5,2) not null default 5 check (queda_minima between 1 and 90),
+  ativo boolean not null default true,
+  preco_referencia numeric(12,2),
+  preco_atual numeric(12,2),
+  preco_avisado numeric(12,2),
+  verificado_em timestamptz,
+  erro text,
+  criado_em timestamptz not null default now()
+);
+create table public.promo_precos (
+  id bigint generated always as identity primary key,
+  item_id uuid not null references public.promo_itens(id) on delete cascade,
+  preco numeric(12,2) not null,
+  em timestamptz not null default now()
+);
+create index on public.promo_precos (item_id, em desc);
+create table public.promo_config (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  discord_webhook text check (discord_webhook ~ '^https://(discord\.com|discordapp\.com)/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$')
+);
+create table public.promo_segredo (id int primary key default 1 check (id = 1), valor text not null);
+insert into public.promo_segredo (valor) values (encode(extensions.gen_random_bytes(32),'hex'));
+
+alter table public.promo_donos enable row level security;
+alter table public.promo_itens enable row level security;
+alter table public.promo_precos enable row level security;
+alter table public.promo_config enable row level security;
+alter table public.promo_segredo enable row level security;
+revoke all on public.promo_segredo, public.promo_donos, public.promo_itens, public.promo_precos, public.promo_config from anon;
+revoke all on public.promo_segredo from authenticated;
+
+create policy "promo ve proprio dono" on public.promo_donos for select to authenticated using (user_id = (select auth.uid()));
+create policy "promo itens do dono" on public.promo_itens for all to authenticated
+  using (user_id = (select auth.uid()) and exists (select 1 from public.promo_donos d where d.user_id = (select auth.uid())))
+  with check (user_id = (select auth.uid()) and exists (select 1 from public.promo_donos d where d.user_id = (select auth.uid())));
+create policy "promo historico do dono" on public.promo_precos for select to authenticated
+  using (exists (select 1 from public.promo_itens i where i.id = item_id and i.user_id = (select auth.uid())));
+create policy "promo config do dono" on public.promo_config for all to authenticated
+  using (user_id = (select auth.uid()) and exists (select 1 from public.promo_donos d where d.user_id = (select auth.uid())))
+  with check (user_id = (select auth.uid()) and exists (select 1 from public.promo_donos d where d.user_id = (select auth.uid())));
+
+-- Agendamento (pg_cron + pg_net). Troque o endereço se mudar de projeto.
+select cron.schedule('promo-verificar-precos', '17 */3 * * *', $$
+  select net.http_post(
+    url := 'https://fjlbefddoimogeyssydd.supabase.co/functions/v1/promo-verificar',
+    headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',(select valor from public.promo_segredo where id = 1)),
+    body := '{}'::jsonb, timeout_milliseconds := 120000);
+$$);
