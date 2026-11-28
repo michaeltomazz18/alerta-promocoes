@@ -2,6 +2,9 @@
 
 Cadastre o link ou o nome de um produto (busca no Google Shopping via SerpApi) e receba um aviso no Discord quando ele entrar em promoção.
 
+## Resumo diário
+Às 08:00 (America/Fortaleza) o radar atualiza os preços, envia o resumo das duas listas no Discord e apaga o resumo anterior.
+
 ## Publicar (GitHub Pages)
 Settings → Pages → Source: "Deploy from a branch" → `main` / `(root)`.
 

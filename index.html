@@ -61,7 +61,7 @@ a{color:var(--ac);overflow-wrap:anywhere}
     </form>
 
     <div class="linha topo" style="margin-top:24px"><h2 style="margin:0" id="tituloLista">Minhas pesquisas</h2><button class="sec" id="verTudo">Verificar esta aba</button></div>
-    <p class="mu">Verificação automática: links a cada 3 horas, buscas por nome cerca de uma vez por dia.</p>
+    <p class="mu">Todo dia às 08:00 o radar atualiza os preços e envia o resumo no Discord. Links também são verificados a cada 3 horas.</p>
     <div id="lista"></div>
 
     <form id="fChave" class="card">
@@ -75,7 +75,7 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <h2>Notificações no Discord</h2>
       <label>URL do webhook<input name="hook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
       <p class="mu">No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL.</p>
-      <div class="linha"><button>Salvar</button><button type="button" class="sec" id="testar">Enviar teste</button></div>
+      <div class="linha"><button>Salvar</button><button type="button" class="sec" id="testar">Enviar teste</button><button type="button" class="sec" id="resumo">Enviar resumo agora</button></div>
     </form>
   </section>
   <div id="msg" role="status" hidden></div>
@@ -213,6 +213,7 @@ $("fChave").onsubmit = (ev) => { ev.preventDefault();
     aviso("Chave salva.");
   });
 };
+$("resumo").onclick = (ev) => ocupado(ev.target, async () => { aviso("Atualizando preços e montando o resumo…"); await chamar({ resumo: true }); await carregar(); aviso("Resumo enviado. Confira o Discord."); });
 $("testar").onclick = (ev) => ocupado(ev.target, async () => { await chamar({ testar: true }); aviso("Teste enviado. Confira o Discord."); });
 
 sb.auth.getSession().then(({ data }) => tela(data.session));

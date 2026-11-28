@@ -1,19 +1,22 @@
 import { mediana } from "./historico.ts";
 
 // Busca por nome no Google Shopping (via SerpApi) e escolhe a oferta mais barata compatível
-export type Oferta = { preco: number; titulo: string; loja: string; url: string; mercado?: string };
+export type Oferta = { preco: number; titulo: string; loja: string; url: string; mercado?: string; termo?: string };
 
 const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/\bc\//g, "com ").replace(/\b(fan|cooler|ventoinha)s\b/g, "$1")
-  .replace(/(\d)\s+(tb|gb|mhz|hz|w|pol)\b/g, "$1$2").replace(/[^a-z0-9]+/g, " ").trim();
+  .replace(/(\d)\s+(tb|gb|mhz|hz|w|pol|mm|cm)\b/g, "$1$2").replace(/[^a-z0-9]+/g, " ")
+  .replace(/\b(white|branca)\b/g, "branco").replace(/\b(black|preta)\b/g, "preto").trim();
 
 // palavras que os anúncios costumam omitir: não são exigidas no título
-const OPCIONAIS = ["com", "de", "da", "do", "para", "e", "pwm"];
+const OPCIONAIS = ["com", "de", "da", "do", "para", "e", "pwm", "placa", "video", "gaming"];
+// em nomes de modelo, estas palavras também indicam a versão branca
+const APELIDOS: Record<string, string[]> = { branco: ["ice", "snow"] };
 
 // Versão curta para quando o nome completo não acha nada: tira "kit N", medidas e acessórios
 export function simplificar(consulta: string): string {
   return normalizar(consulta).replace(/\bkit( com)?( \d+)?\b/g, " ").split(" ")
-    .filter((t) => t && !OPCIONAIS.includes(t) && t !== "controladora" && !/^\d+mm$/.test(t)).join(" ");
+    .filter((t) => t && !OPCIONAIS.includes(t) && !["controladora", "branco", "preto", "full", "modular"].includes(t) && !/^\d+(mm|cm)$/.test(t)).join(" ");
 }
 
 const DESCARTAR = ["usado", "seminovo", "recondicionado", "remanufaturado", "open box"];
@@ -28,7 +31,7 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
     const preco = Number(r.extracted_price);
     const url = String(r.product_link ?? r.link ?? "");
     if (!(preco > 0) || !url.startsWith("https://") || r.second_hand_condition) continue;
-    if (!termos.every((t) => palavras.includes(` ${t} `))) continue;
+    if (!termos.every((t) => [t, ...(APELIDOS[t] ?? [])].some((v) => palavras.includes(` ${v} `)))) continue;
     if (DESCARTAR.some((d) => palavras.includes(` ${d} `) && !termos.includes(d))) continue;
     compativeis.push({ preco, titulo, loja: String(r.source ?? "Loja"), url });
   }
@@ -61,11 +64,16 @@ async function pesquisar(termo: string, chave: string) {
   return dados.shopping_results ?? [];
 }
 
-export async function buscarPorNome(consulta: string, alvo: number | null, chave: string): Promise<Oferta | null> {
-  const completo = normalizar(consulta);
-  const oferta = escolherOferta(await pesquisar(completo, chave), consulta, alvo);
-  const curto = simplificar(consulta);
-  if (oferta || !curto || curto === completo) return oferta;
-  // segunda tentativa (gasta mais 1 busca); o filtro continua usando o nome original
-  return escolherOferta(await pesquisar(curto, chave), consulta, alvo);
+// Tenta, nesta ordem: o termo que funcionou da última vez, o nome completo e o nome simplificado.
+// Cada tentativa gasta 1 busca. O filtro sempre usa o nome original.
+export function tentativas(consulta: string, anterior?: string | null): string[] {
+  return [...new Set([anterior ?? "", normalizar(consulta), simplificar(consulta)])].filter(Boolean);
+}
+
+export async function buscarPorNome(consulta: string, alvo: number | null, chave: string, anterior?: string | null): Promise<Oferta | null> {
+  for (const termo of tentativas(consulta, anterior)) {
+    const oferta = escolherOferta(await pesquisar(termo, chave), consulta, alvo);
+    if (oferta) return { ...oferta, termo };
+  }
+  return null;
 }

@@ -70,3 +70,22 @@ alter table public.promo_itens add column analise text;
 
 -- Duas abas de pesquisa no mesmo acesso
 alter table public.promo_itens add column lista text not null default 'minhas' check (lista in ('minhas','sarah'));
+
+-- Resumo diário no Discord às 08:00 (America/Fortaleza)
+alter table public.promo_itens add column preco_em timestamptz, add column veredito text;
+create table public.promo_resumo (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  mensagens text[] not null default '{}',
+  enviado_em timestamptz
+);
+alter table public.promo_resumo enable row level security;
+revoke all on public.promo_resumo from anon, authenticated;
+select cron.schedule('promo-resumo-diario', '0 11 * * *', $$
+  select net.http_post(
+    url := 'https://fjlbefddoimogeyssydd.supabase.co/functions/v1/promo-verificar',
+    headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',(select valor from public.promo_segredo where id = 1)),
+    body := '{"resumo":true}'::jsonb, timeout_milliseconds := 150000);
+$$);
+
+-- Termo de busca que funcionou por último (economiza cota)
+alter table public.promo_itens add column termo_busca text;
