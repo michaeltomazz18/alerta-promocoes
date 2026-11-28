@@ -64,3 +64,6 @@ alter table public.promo_config add column serpapi_key text check (serpapi_key ~
 
 -- Preço-alvo passa a ser opcional também na busca por nome (comparação com o histórico)
 alter table public.promo_itens drop constraint promo_busca_exige_alvo;
+
+-- Análise automática (a coluna queda_minima deixou de ser usada)
+alter table public.promo_itens add column analise text;

@@ -1,7 +1,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { extrairPreco } from "./preco.ts";
 import { buscarPorNome, type Oferta } from "./busca.ts";
-import { DIAS_MINIMOS, precoHabitual } from "./historico.ts";
+import { analisar, precoHabitual } from "./historico.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const cors = {
@@ -92,15 +92,16 @@ async function verificar(item: any, webhook?: string, chave?: string) {
   const habitual = precoHabitual(leituras ?? []);
   const ref = habitual.valor;
   const alvo = item.preco_alvo == null ? null : Number(item.preco_alvo);
-  const emPromo = alvo != null ? preco <= alvo
-    : ref != null && habitual.dias >= DIAS_MINIMOS && preco <= ref * (1 - Number(item.queda_minima) / 100);
+  const parecer = analisar(preco, habitual);
+  const emPromo = alvo != null ? preco <= alvo : parecer.boa;
+  const analise = [parecer.texto, oferta?.mercado].filter(Boolean).join(". ");
   let avisado = item.preco_avisado == null ? null : Number(item.preco_avisado);
   if (!emPromo) avisado = null;
   else if (avisado == null || preco < avisado) {
     if (!webhook) erro = "Em promoção, mas o webhook do Discord não está configurado";
     else {
       try {
-        const motivo = alvo != null ? `Seu preço-alvo: ${reais(alvo)}` : `${Math.round((1 - preco / ref!) * 100)}% abaixo do preço habitual de ${reais(ref!)} (${habitual.dias} dias de histórico)`;
+        const motivo = (alvo != null ? `Seu preço-alvo: ${reais(alvo)}\n` : "") + `Análise: ${analise}`;
         const onde = oferta ? `Loja: ${oferta.loja}\nAnúncio: ${oferta.titulo.slice(0, 200)}\n` : "";
         await discord(webhook, `🔥 **Promoção: ${item.nome}**\nAgora: **${reais(preco)}**\n${motivo}\n${onde}${item.url ?? oferta?.url}`);
         avisado = preco;
@@ -109,7 +110,7 @@ async function verificar(item: any, webhook?: string, chave?: string) {
   }
   await db.from("promo_itens").update({
     oferta_loja: oferta?.loja ?? null, oferta_titulo: oferta?.titulo ?? null, oferta_url: oferta?.url ?? null,
-    preco_atual: preco, preco_referencia: ref, preco_avisado: avisado, verificado_em: agora, erro,
+    preco_atual: preco, preco_referencia: ref, preco_avisado: avisado, verificado_em: agora, erro, analise,
   }).eq("id", item.id);
   await db.from("promo_precos").insert({ item_id: item.id, preco });
 }

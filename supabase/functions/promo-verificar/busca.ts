@@ -1,7 +1,7 @@
 import { mediana } from "./historico.ts";
 
 // Busca por nome no Google Shopping (via SerpApi) e escolhe a oferta mais barata compatível
-export type Oferta = { preco: number; titulo: string; loja: string; url: string };
+export type Oferta = { preco: number; titulo: string; loja: string; url: string; mercado?: string };
 
 const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/(\d)\s+(tb|gb|mhz|hz|w|pol)\b/g, "$1$2").replace(/[^a-z0-9]+/g, " ").trim();
@@ -25,7 +25,15 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
   if (!compativeis.length) return null;
   // muito abaixo do esperado costuma ser acessório, anúncio errado ou golpe
   const piso = alvo != null ? alvo * 0.4 : mediana(compativeis.map((o) => o.preco)) * 0.5;
-  return compativeis.filter((o) => o.preco >= piso).sort((a, b) => a.preco - b.preco)[0] ?? null;
+  const validas = compativeis.filter((o) => o.preco >= piso).sort((a, b) => a.preco - b.preco);
+  if (!validas.length) return null;
+  // retrato do momento: compara a mais barata com os outros anúncios de hoje (só informativo)
+  let mercado: string | undefined;
+  if (validas.length >= 3) {
+    const meio = mediana(validas.map((o) => o.preco));
+    mercado = `Hoje: ${Math.round((1 - validas[0].preco / meio) * 100)}% abaixo do preço do meio entre ${validas.length} anúncios compatíveis`;
+  }
+  return { ...validas[0], mercado };
 }
 
 export async function buscarPorNome(consulta: string, alvo: number | null, chave: string): Promise<Oferta | null> {
