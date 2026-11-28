@@ -20,6 +20,10 @@ button.sec{background:none;border:1px solid var(--bd);color:var(--tx)}
 button:disabled{opacity:.5}
 .linha{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .topo{justify-content:space-between}
+.abas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.abas button{background:var(--card);border:1px solid var(--bd);color:var(--tx);padding:12px 8px}
+.abas button[aria-selected="true"]{background:var(--ac);border-color:var(--ac);color:#fff}
+select{width:100%;margin-top:4px;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
 .preco{font-size:20px;font-weight:700}.mu{color:var(--mu);font-size:13px}.er{color:var(--er);font-size:13px}
 .promo{border-color:var(--ac);border-width:2px}
 a{color:var(--ac);overflow-wrap:anywhere}
@@ -41,8 +45,14 @@ a{color:var(--ac);overflow-wrap:anywhere}
   <section id="app" hidden>
     <div class="linha topo"><h1>Radar de Promoções</h1><button class="sec" id="sair">Sair</button></div>
 
+    <div class="abas" role="tablist">
+      <button type="button" role="tab" data-lista="minhas" aria-selected="true">Minhas pesquisas</button>
+      <button type="button" role="tab" data-lista="sarah" aria-selected="false">Pesquisas da Sarah</button>
+    </div>
+
     <form id="fItem" class="card">
       <h2>Monitorar um produto</h2>
+      <label>Salvar em<select name="lista"><option value="minhas">Minhas pesquisas</option><option value="sarah">Pesquisas da Sarah</option></select></label>
       <label>Nome<input name="nome" maxlength="150" placeholder="Ex.: SSD NVMe 1TB" required></label>
       <label>Link do produto (deixe vazio para buscar pelo nome no Google Shopping)<input name="url" type="url" placeholder="https://..."></label>
       <p class="mu">Na busca por nome, use um nome específico (ex.: SSD Kingston NV3 1TB). Sem preço-alvo, o radar analisa o histórico sozinho e pode começar a avisar depois de 3 dias com preço registrado.</p>
@@ -50,7 +60,7 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <button>Adicionar</button>
     </form>
 
-    <div class="linha topo" style="margin-top:24px"><h2 style="margin:0">Meus produtos</h2><button class="sec" id="verTudo">Verificar agora</button></div>
+    <div class="linha topo" style="margin-top:24px"><h2 style="margin:0" id="tituloLista">Minhas pesquisas</h2><button class="sec" id="verTudo">Verificar esta aba</button></div>
     <p class="mu">Verificação automática: links a cada 3 horas, buscas por nome cerca de uma vez por dia.</p>
     <div id="lista"></div>
 
@@ -95,6 +105,22 @@ async function ocupado(botao, fn) {
 }
 function ok({ error }) { if (error) throw new Error("Erro no banco: " + error.message); }
 
+const LISTAS = { minhas: "Minhas pesquisas", sarah: "Pesquisas da Sarah" };
+let aba = "minhas";
+try { if (localStorage.getItem("radar-aba") === "sarah") aba = "sarah"; } catch {}
+function marcarAba() {
+  document.querySelectorAll("[data-lista]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.lista === aba)));
+  $("tituloLista").textContent = LISTAS[aba];
+  $("fItem").elements.lista.value = aba;
+}
+async function trocarAba(nova) {
+  aba = nova;
+  try { localStorage.setItem("radar-aba", aba); } catch {}
+  marcarAba(); $("lista").replaceChildren(el("p", { className: "mu", textContent: "Carregando…" }));
+  try { await carregar(); } catch (e) { aviso(e.message); }
+}
+document.querySelectorAll("[data-lista]").forEach((b) => b.onclick = () => trocarAba(b.dataset.lista));
+
 function cartao(i) {
   const promo = i.preco_avisado != null;
   const verificar = el("button", { className: "sec", textContent: "Verificar", disabled: !i.ativo });
@@ -103,6 +129,9 @@ function cartao(i) {
   pausar.onclick = () => ocupado(pausar, async () => { ok(await sb.from("promo_itens").update({ ativo: !i.ativo }).eq("id", i.id)); await carregar(); });
   const excluir = el("button", { className: "sec", textContent: "Excluir" });
   excluir.onclick = () => confirm(`Excluir "${i.nome}"?`) && ocupado(excluir, async () => { ok(await sb.from("promo_itens").delete().eq("id", i.id)); await carregar(); });
+  const outra = i.lista === "sarah" ? "minhas" : "sarah";
+  const mover = el("button", { className: "sec", textContent: outra === "sarah" ? "Mover para Sarah" : "Mover para minhas" });
+  mover.onclick = () => ocupado(mover, async () => { ok(await sb.from("promo_itens").update({ lista: outra }).eq("id", i.id)); await carregar(); });
   const link = i.url || i.oferta_url;
   let rotulo = i.oferta_loja ? `Ver oferta: ${i.oferta_loja}` : link; if (i.url) try { rotulo = new URL(i.url).hostname; } catch {}
   return el("article", { className: "card" + (promo ? " promo" : "") },
@@ -117,19 +146,22 @@ function cartao(i) {
       (i.verificado_em ? ` · Verificado em ${new Date(i.verificado_em).toLocaleString("pt-BR")}` : "") }),
     i.analise && el("div", { textContent: "📊 " + i.analise, style: "margin-top:6px" }),
     i.erro && el("div", { className: "er", textContent: i.erro }),
-    el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, excluir));
+    el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, mover, excluir));
 }
 
 async function carregar() {
-  const r = await sb.from("promo_itens").select("*").order("criado_em", { ascending: false });
+  const pedida = aba;
+  const r = await sb.from("promo_itens").select("*").eq("lista", pedida).order("criado_em", { ascending: false });
   ok(r);
-  $("lista").replaceChildren(...(r.data.length ? r.data.map(cartao) : [el("p", { className: "mu", textContent: "Nenhum produto cadastrado." })]));
+  if (pedida !== aba) return; // a aba mudou enquanto carregava
+  $("lista").replaceChildren(...(r.data.length ? r.data.map(cartao) : [el("p", { className: "mu", textContent: "Nenhum produto nesta aba." })]));
 }
 
 async function tela(sessao) {
   $("login").hidden = !!sessao; $("app").hidden = !sessao;
   if (!sessao) { $("lista").replaceChildren(); $("fHook").reset(); $("fChave").reset(); return; }
   try {
+    marcarAba();
     await carregar();
     const c = await sb.from("promo_config").select("discord_webhook,serpapi_key").maybeSingle(); ok(c);
     $("fChave").chave.value = c.data?.serpapi_key || "";
@@ -156,12 +188,13 @@ $("fItem").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target;
       alvo = Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
       if (!(alvo > 0)) throw new Error("Preço-alvo inválido");
     }
-    const r = await sb.from("promo_itens").insert({ nome: f.nome.value.trim(), url: url || null, preco_alvo: alvo }).select("id").single();
-    ok(r); f.reset(); await carregar(); aviso("Produto salvo. Buscando o preço…");
+    const destino = f.elements.lista.value;
+    const r = await sb.from("promo_itens").insert({ lista: destino, nome: f.nome.value.trim(), url: url || null, preco_alvo: alvo }).select("id").single();
+    ok(r); f.reset(); await trocarAba(destino); aviso("Produto salvo. Buscando o preço…");
     await chamar({ item_id: r.data.id }); await carregar();
   });
 };
-$("verTudo").onclick = (ev) => ocupado(ev.target, async () => { const r = await chamar({}); await carregar(); aviso(`${r.verificados} produto(s) verificado(s).`); });
+$("verTudo").onclick = (ev) => ocupado(ev.target, async () => { const r = await chamar({ lista: aba }); await carregar(); aviso(`${r.verificados} produto(s) verificado(s).`); });
 $("fHook").onsubmit = (ev) => { ev.preventDefault();
   ocupado(ev.submitter, async () => {
     const v = ev.target.hook.value.trim();

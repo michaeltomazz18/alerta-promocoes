@@ -67,3 +67,6 @@ alter table public.promo_itens drop constraint promo_busca_exige_alvo;
 
 -- Análise automática (a coluna queda_minima deixou de ser usada)
 alter table public.promo_itens add column analise text;
+
+-- Duas abas de pesquisa no mesmo acesso
+alter table public.promo_itens add column lista text not null default 'minhas' check (lista in ('minhas','sarah'));
