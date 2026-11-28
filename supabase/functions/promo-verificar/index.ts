@@ -83,7 +83,18 @@ async function verificar(item: any, webhook?: string, chave?: string) {
     }
   } catch (e) { erro = (e as Error).message.slice(0, 200); }
   if (!preco) {
+    if (item.preco_atual != null) erro = `Não consegui atualizar nesta tentativa, o preço mostrado é anterior. ${erro}`;
     await db.from("promo_itens").update({ erro, verificado_em: agora }).eq("id", item.id);
+    return;
+  }
+  if (oferta?.corNaoConfirmada) {
+    // não entra no histórico nem gera alerta: pode ser outra cor
+    await db.from("promo_itens").update({
+      oferta_loja: oferta.loja, oferta_titulo: oferta.titulo, oferta_url: oferta.url, termo_busca: oferta.termo ?? null,
+      preco_atual: preco, preco_em: agora, verificado_em: agora, erro: null, preco_referencia: null, preco_avisado: null,
+      analise: "⚠️ Cor não confirmada: o título do anúncio não informa a cor. Sem análise de histórico",
+      veredito: "🟡 Confira a cor no anúncio antes de comprar",
+    }).eq("id", item.id);
     return;
   }
   const desde = new Date(Date.now() - 60 * 86400_000).toISOString();

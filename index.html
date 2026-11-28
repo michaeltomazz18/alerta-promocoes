@@ -143,8 +143,9 @@ function cartao(i) {
     el("div", { className: "mu", textContent:
       (i.preco_alvo != null ? `Alvo: ${reais(i.preco_alvo)}` : "Análise automática") +
       (i.preco_referencia != null ? ` · Preço habitual: ${reais(i.preco_referencia)}` : "") +
-      (i.verificado_em ? ` · Verificado em ${new Date(i.verificado_em).toLocaleString("pt-BR")}` : "") }),
-    i.analise && el("div", { textContent: "📊 " + i.analise, style: "margin-top:6px" }),
+      (i.preco_em ? ` · Preço de ${new Date(i.preco_em).toLocaleString("pt-BR")}` : "") +
+      (i.erro && i.verificado_em ? ` · Última tentativa: ${new Date(i.verificado_em).toLocaleString("pt-BR")}` : "") }),
+    i.analise && !i.erro?.startsWith("Não consegui atualizar") && el("div", { textContent: "📊 " + i.analise, style: "margin-top:6px" }),
     i.erro && el("div", { className: "er", textContent: i.erro }),
     el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, mover, excluir));
 }

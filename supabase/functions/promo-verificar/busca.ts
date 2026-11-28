@@ -1,7 +1,7 @@
 import { mediana } from "./historico.ts";
 
 // Busca por nome no Google Shopping (via SerpApi) e escolhe a oferta mais barata compatível
-export type Oferta = { preco: number; titulo: string; loja: string; url: string; mercado?: string; termo?: string };
+export type Oferta = { preco: number; titulo: string; loja: string; url: string; mercado?: string; termo?: string; corNaoConfirmada?: boolean };
 
 const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/\bc\//g, "com ").replace(/\b(fan|cooler|ventoinha)s\b/g, "$1")
@@ -9,7 +9,9 @@ const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLo
   .replace(/\b(white|branca)\b/g, "branco").replace(/\b(black|preta)\b/g, "preto").trim();
 
 // palavras que os anúncios costumam omitir: não são exigidas no título
-const OPCIONAIS = ["com", "de", "da", "do", "para", "e", "pwm", "placa", "video", "gaming"];
+const OPCIONAIS = ["com", "de", "da", "do", "para", "e", "pwm", "placa", "video", "gaming", "full", "modular"];
+const CORES_PEDIDAS = ["branco", "preto"];
+const CITA_COR = / (branco|preto|ice|snow|rosa|pink|vermelho|azul|roxo|verde|cinza|prata) /;
 // em nomes de modelo, estas palavras também indicam a versão branca
 const APELIDOS: Record<string, string[]> = { branco: ["ice", "snow"] };
 
@@ -22,8 +24,11 @@ export function simplificar(consulta: string): string {
 const DESCARTAR = ["usado", "seminovo", "recondicionado", "remanufaturado", "open box"];
 
 // deno-lint-ignore no-explicit-any
-export function escolherOferta(resultados: any[], consulta: string, alvo: number | null): Oferta | null {
-  const termos = normalizar(consulta).split(" ").filter((t) => !OPCIONAIS.includes(t));
+export function escolherOferta(resultados: any[], consulta: string, alvo: number | null, semCor = false): Oferta | null {
+  const nome = normalizar(consulta);
+  const memoria = /\bddr\d/.test(nome); // em memórias, os anúncios variam entre "Memória", "RAM" ou nenhum dos dois
+  const termos = nome.split(" ").filter((t) => !OPCIONAIS.includes(t) && !(memoria && (t === "ram" || t === "memoria"))
+    && !(semCor && CORES_PEDIDAS.includes(t)));
   const compativeis: Oferta[] = [];
   for (const r of resultados) {
     const titulo = String(r.title ?? "");
@@ -32,6 +37,7 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
     const url = String(r.product_link ?? r.link ?? "");
     if (!(preco > 0) || !url.startsWith("https://") || r.second_hand_condition) continue;
     if (!termos.every((t) => [t, ...(APELIDOS[t] ?? [])].some((v) => palavras.includes(` ${v} `)))) continue;
+    if (semCor && CITA_COR.test(palavras)) continue; // se o anúncio cita uma cor, ela precisa ser a pedida
     if (DESCARTAR.some((d) => palavras.includes(` ${d} `) && !termos.includes(d))) continue;
     compativeis.push({ preco, titulo, loja: String(r.source ?? "Loja"), url });
   }
@@ -70,10 +76,20 @@ export function tentativas(consulta: string, anterior?: string | null): string[]
   return [...new Set([anterior ?? "", normalizar(consulta), simplificar(consulta)])].filter(Boolean);
 }
 
-export async function buscarPorNome(consulta: string, alvo: number | null, chave: string, anterior?: string | null): Promise<Oferta | null> {
+export async function buscarPorNome(consulta: string, alvo: number | null, chave: string, anterior?: string | null,
+  procurar: (termo: string, chave: string) => Promise<unknown[]> = pesquisar): Promise<Oferta | null> {
+  const vistos: { termo: string; resultados: unknown[] }[] = [];
   for (const termo of tentativas(consulta, anterior)) {
-    const oferta = escolherOferta(await pesquisar(termo, chave), consulta, alvo);
+    const resultados = await procurar(termo, chave);
+    const oferta = escolherOferta(resultados, consulta, alvo);
     if (oferta) return { ...oferta, termo };
+    vistos.push({ termo, resultados });
+  }
+  // Pediu uma cor e nenhum título confirma: usa anúncios que não citam cor nenhuma, com aviso (sem gastar buscas)
+  if (!normalizar(consulta).split(" ").some((t) => CORES_PEDIDAS.includes(t))) return null;
+  for (const v of vistos) {
+    const oferta = escolherOferta(v.resultados, consulta, alvo, true);
+    if (oferta) return { ...oferta, mercado: undefined, termo: v.termo, corNaoConfirmada: true };
   }
   return null;
 }
