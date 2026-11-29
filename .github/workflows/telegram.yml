@@ -1,0 +1,32 @@
+name: Ofertas do Telegram
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: telegram
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CONFIGURADO: ${{ secrets.TG_SESSION != '' }}
+    steps:
+      - if: env.CONFIGURADO == 'true'
+        uses: actions/checkout@v4
+      - if: env.CONFIGURADO == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: env.CONFIGURADO == 'true'
+        run: pip install --quiet -r telegram/requirements.txt
+      - if: env.CONFIGURADO == 'true'
+        run: python telegram/coletar.py
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          TG_CHATS: ${{ secrets.TG_CHATS }}
+          RADAR_CHAVE: ${{ secrets.RADAR_CHAVE }}

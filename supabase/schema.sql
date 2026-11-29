@@ -89,3 +89,17 @@ $$);
 
 -- Termo de busca que funcionou por último (economiza cota)
 alter table public.promo_itens add column termo_busca text;
+
+-- Ofertas do Telegram
+alter table public.promo_config add column telegram_chave text unique check (telegram_chave ~ '^[a-f0-9]{64}$');
+create table public.promo_tg_vistos (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  chat_id text not null,
+  msg_id bigint not null,
+  item_id uuid not null references public.promo_itens(id) on delete cascade,
+  preco numeric not null,
+  criado_em timestamptz not null default now(),
+  primary key (user_id, chat_id, msg_id, item_id)
+);
+alter table public.promo_tg_vistos enable row level security;
+revoke all on public.promo_tg_vistos from anon, authenticated;

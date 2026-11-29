@@ -71,6 +71,13 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <button>Salvar</button>
     </form>
 
+    <form id="fTg" class="card">
+      <h2>Ofertas do Telegram</h2>
+      <label>Chave de conexão (RADAR_CHAVE)<input name="chave" type="password" autocomplete="off"></label>
+      <p class="mu">Gerada ao conectar sua conta. <a href="https://github.com/michaeltomazz18/alerta-promocoes/tree/main/telegram" target="_blank" rel="noopener noreferrer">Ver o passo a passo</a>. Nunca cole aqui o código de login ou a sessão do Telegram.</p>
+      <button>Salvar</button>
+    </form>
+
     <form id="fHook" class="card">
       <h2>Notificações no Discord</h2>
       <label>URL do webhook<input name="hook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
@@ -160,12 +167,13 @@ async function carregar() {
 
 async function tela(sessao) {
   $("login").hidden = !!sessao; $("app").hidden = !sessao;
-  if (!sessao) { $("lista").replaceChildren(); $("fHook").reset(); $("fChave").reset(); return; }
+  if (!sessao) { $("lista").replaceChildren(); $("fHook").reset(); $("fChave").reset(); $("fTg").reset(); return; }
   try {
     marcarAba();
     await carregar();
-    const c = await sb.from("promo_config").select("discord_webhook,serpapi_key").maybeSingle(); ok(c);
+    const c = await sb.from("promo_config").select("discord_webhook,serpapi_key,telegram_chave").maybeSingle(); ok(c);
     $("fChave").chave.value = c.data?.serpapi_key || "";
+    $("fTg").elements.chave.value = c.data?.telegram_chave || "";
     $("fHook").hook.value = c.data?.discord_webhook || "";
   } catch (e) { aviso(e.message); }
 }
@@ -212,6 +220,15 @@ $("fChave").onsubmit = (ev) => { ev.preventDefault();
     const r = await sb.from("promo_config").upsert({ user_id: data.user.id, serpapi_key: v || null });
     if (r.error) throw new Error("Chave inválida");
     aviso("Chave salva.");
+  });
+};
+$("fTg").onsubmit = (ev) => { ev.preventDefault();
+  ocupado(ev.submitter, async () => {
+    const v = ev.target.elements.chave.value.trim();
+    const { data } = await sb.auth.getUser();
+    const r = await sb.from("promo_config").upsert({ user_id: data.user.id, telegram_chave: v || null });
+    if (r.error) throw new Error("Chave inválida");
+    aviso("Chave do Telegram salva.");
   });
 };
 $("resumo").onclick = (ev) => ocupado(ev.target, async () => { aviso("Atualizando preços e montando o resumo…"); await chamar({ resumo: true }); await carregar(); aviso("Resumo enviado. Confira o Discord."); });
