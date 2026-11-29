@@ -1,7 +1,8 @@
 # Conectar o Telegram
 
 A cada 15 minutos (o GitHub pode atrasar), o radar lê as mensagens recentes **somente dos grupos escolhidos**,
-compara com os produtos ativos e avisa no Discord. A comparação usa regras fixas, sem IA, e lê apenas texto (não lê imagens).
+compara com os produtos ativos e avisa no Discord.
+As ofertas avisadas também aparecem no site por 48 horas, no cartão do produto (guarda uma linha de título, preço, grupo e link). A comparação usa regras fixas, sem IA, e lê apenas texto (não lê imagens).
 
 **Atenção:** o `TG_SESSION` dá acesso completo à sua conta. Guarde apenas nos Secrets do GitHub.
 O Telegram coloca sob observação contas que usam programas não oficiais. Ative a verificação em duas etapas no Telegram e no GitHub.

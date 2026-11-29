@@ -27,6 +27,7 @@ select{width:100%;margin-top:4px;padding:10px;border:1px solid var(--bd);border-
 .preco{font-size:20px;font-weight:700}.mu{color:var(--mu);font-size:13px}.er{color:var(--er);font-size:13px}
 .promo{border-color:var(--ac);border-width:2px}
 a{color:var(--ac);overflow-wrap:anywhere}
+.alt{border:1px dashed var(--bd);border-radius:8px;padding:10px;margin-top:8px;overflow-wrap:anywhere}
 #msg{position:fixed;left:16px;right:16px;bottom:16px;max-width:500px;margin:auto;background:var(--tx);color:var(--bg);padding:12px 16px;border-radius:8px}
 #login{max-width:340px;margin:12vh auto 0}
 </style>
@@ -128,7 +129,23 @@ async function trocarAba(nova) {
 }
 document.querySelectorAll("[data-lista]").forEach((b) => b.onclick = () => trocarAba(b.dataset.lista));
 
-function cartao(i) {
+function alternativa(o) {
+  const ocultar = el("button", { className: "sec", textContent: "Ocultar" });
+  ocultar.onclick = () => ocupado(ocultar, async () => {
+    ok(await sb.from("promo_tg_vistos").update({ oculto: true }).eq("item_id", o.item_id).eq("preco", o.preco)); await carregar();
+  });
+  return el("div", { className: "alt" },
+    el("strong", { textContent: reais(o.preco) }),
+    el("div", { textContent: o.titulo }),
+    el("div", { className: "mu", textContent: `${o.chat_nome || "Telegram"} · ${new Date(o.criado_em).toLocaleString("pt-BR")}` }),
+    o.veredito && el("div", { className: "mu", textContent: o.veredito }),
+    o.avisos && el("div", { className: "mu", textContent: o.avisos }),
+    el("div", { className: "linha", style: "margin-top:6px" },
+      o.link?.startsWith("https://t.me/") && el("a", { href: o.link, target: "_blank", rel: "noopener noreferrer", textContent: "Abrir no Telegram" }),
+      ocultar));
+}
+
+function cartao(i, ofertas = []) {
   const promo = i.preco_avisado != null;
   const verificar = el("button", { className: "sec", textContent: "Verificar", disabled: !i.ativo });
   verificar.onclick = () => ocupado(verificar, async () => { await chamar({ item_id: i.id }); await carregar(); });
@@ -154,15 +171,34 @@ function cartao(i) {
       (i.erro && i.verificado_em ? ` · Última tentativa: ${new Date(i.verificado_em).toLocaleString("pt-BR")}` : "") }),
     i.analise && !i.erro?.startsWith("Não consegui atualizar") && el("div", { textContent: "📊 " + i.analise, style: "margin-top:6px" }),
     i.erro && el("div", { className: "er", textContent: i.erro }),
+    ofertas.length > 0 && el("div", { style: "margin-top:12px" },
+      el("div", { className: "mu", textContent: "Alternativas no Telegram (últimas 48 h). O preço é lido da mensagem: confira antes de comprar." }),
+      ...ofertas.map(alternativa)),
     el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, mover, excluir));
+}
+
+// até 3 ofertas por produto, da mais barata para a mais cara
+async function ofertasTelegram() {
+  const porItem = new Map();
+  try {
+    const r = await sb.from("promo_tg_vistos").select("item_id,preco,titulo,chat_nome,link,veredito,avisos,criado_em")
+      .eq("oculto", false).not("titulo", "is", null).gte("criado_em", new Date(Date.now() - 48 * 3600_000).toISOString())
+      .order("preco").limit(200);
+    for (const o of r.data || []) {
+      const lista = porItem.get(o.item_id) || [];
+      if (lista.length < 3) porItem.set(o.item_id, [...lista, o]);
+    }
+  } catch {} // se falhar, os produtos aparecem sem as alternativas
+  return porItem;
 }
 
 async function carregar() {
   const pedida = aba;
   const r = await sb.from("promo_itens").select("*").eq("lista", pedida).order("criado_em", { ascending: false });
   ok(r);
+  const tg = await ofertasTelegram();
   if (pedida !== aba) return; // a aba mudou enquanto carregava
-  $("lista").replaceChildren(...(r.data.length ? r.data.map(cartao) : [el("p", { className: "mu", textContent: "Nenhum produto nesta aba." })]));
+  $("lista").replaceChildren(...(r.data.length ? r.data.map((i) => cartao(i, tg.get(i.id))) : [el("p", { className: "mu", textContent: "Nenhum produto nesta aba." })]));
 }
 
 async function tela(sessao) {

@@ -103,3 +103,15 @@ create table public.promo_tg_vistos (
 );
 alter table public.promo_tg_vistos enable row level security;
 revoke all on public.promo_tg_vistos from anon, authenticated;
+
+-- Ofertas do Telegram no site
+alter table public.promo_tg_vistos
+  add column chat_nome text, add column link text, add column titulo text,
+  add column veredito text, add column avisos text, add column oculto boolean not null default false;
+create policy promo_tg_ler on public.promo_tg_vistos for select to authenticated
+  using (user_id = auth.uid() and exists (select 1 from public.promo_donos d where d.user_id = auth.uid()));
+create policy promo_tg_ocultar on public.promo_tg_vistos for update to authenticated
+  using (user_id = auth.uid() and exists (select 1 from public.promo_donos d where d.user_id = auth.uid()))
+  with check (user_id = auth.uid());
+grant select on public.promo_tg_vistos to authenticated;
+grant update (oculto) on public.promo_tg_vistos to authenticated;

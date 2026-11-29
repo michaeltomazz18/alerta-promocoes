@@ -1,11 +1,20 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { analisarMensagem, montarAviso } from "./oferta.ts";
+import { analisarMensagem, montarAviso, normalizar } from "./oferta.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 const MAX_AVISOS = 8; // por execução; o restante vai na próxima
 
-// Recebe mensagens do coletor. Só são gravadas as referências das que viraram aviso, nunca o texto.
+// linha da mensagem que mais se parece com o produto, para mostrar no site
+function titulo(texto: string, nome: string): string {
+  const termos = normalizar(nome).split(" ");
+  const pontos = (l: string) => { const p = ` ${normalizar(l)} `; return termos.filter((t) => p.includes(` ${t} `)).length; };
+  const linhas = texto.split("\n").map((l) => l.replace(/[*_~`]/g, "").trim()).filter(Boolean);
+  return linhas.reduce((melhor, l) => pontos(l) > pontos(melhor) ? l : melhor, linhas[0] ?? "").slice(0, 160);
+}
+
+// Recebe mensagens do coletor. Do que virou aviso são guardados o preço, o parecer e uma linha de título,
+// para aparecer no site. O restante das mensagens não é gravado.
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ erro: "Método não permitido" }, 405);
   const chave = req.headers.get("x-telegram-chave") ?? "";
@@ -46,7 +55,10 @@ Deno.serve(async (req) => {
       } catch { falhas++; continue; }
       avisos++;
       precosVistos.add(`${item.id}|${r.preco}`);
-      const { error } = await db.from("promo_tg_vistos").insert({ user_id: config.user_id, chat_id: msg.chat_id.slice(0, 40), msg_id: msg.msg_id, item_id: item.id, preco: r.preco });
+      const { error } = await db.from("promo_tg_vistos").insert({ user_id: config.user_id, chat_id: msg.chat_id.slice(0, 40), msg_id: msg.msg_id, item_id: item.id, preco: r.preco,
+        chat_nome: String(msg.chat_nome ?? "").slice(0, 80), titulo: titulo(texto, item.nome),
+        link: /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(msg.link ?? "") ? msg.link : null,
+        veredito: `${r.veredito}. ${r.analise}`, avisos: r.avisos.join(" · ") || null });
       if (error) console.error("Falha ao registrar aviso", error.message);
     }
   }
