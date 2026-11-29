@@ -1,9 +1,8 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { analisarMensagem, montarAviso, normalizar } from "./oferta.ts";
+import { melhoresDoLote, montarAviso, normalizar, VALIDADE } from "./oferta.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
-const MAX_AVISOS = 8; // por execução; o restante vai na próxima
 
 // linha da mensagem que mais se parece com o produto, para mostrar no site
 function titulo(texto: string, nome: string): string {
@@ -27,40 +26,49 @@ Deno.serve(async (req) => {
   if (!Array.isArray(corpo?.mensagens) || corpo.mensagens.length > 200) return json({ erro: "Pedido inválido" }, 400);
 
   const itens = await db.from("promo_itens").select("*").eq("user_id", config.user_id).eq("ativo", true);
-  const desde = new Date(Date.now() - 86400_000).toISOString();
-  const vistos = await db.from("promo_tg_vistos").select("chat_id,msg_id,item_id,preco").eq("user_id", config.user_id).gte("criado_em", desde).limit(1000);
+  const desde = new Date(Date.now() - VALIDADE).toISOString();
+  const vistos = await db.from("promo_tg_vistos").select("chat_id,msg_id,item_id,preco,oculto").eq("user_id", config.user_id)
+    .not("titulo", "is", null).gte("criado_em", desde).order("preco").limit(1000);
   if (itens.error || vistos.error) return json({ erro: "Falha ao ler o banco" }, 500);
 
-  // não repete a mesma mensagem nem o mesmo produto pelo mesmo preço em 24 horas
-  const mensagensVistas = new Set(vistos.data.map((v) => `${v.chat_id}|${v.msg_id}|${v.item_id}`));
-  const precosVistos = new Set(vistos.data.map((v) => `${v.item_id}|${Number(v.preco)}`));
-  let avisos = 0, falhas = 0;
-  for (const msg of corpo.mensagens) {
-    if (avisos >= MAX_AVISOS || falhas >= 3) break;
-    if (typeof msg?.texto !== "string" || !Number.isSafeInteger(msg.msg_id) || typeof msg.chat_id !== "string") continue;
-    const texto = msg.texto.slice(0, 4000);
-    for (const item of itens.data) {
-      if (avisos >= MAX_AVISOS) break;
-      if (mensagensVistas.has(`${msg.chat_id}|${msg.msg_id}|${item.id}`)) continue;
-      const r = analisarMensagem(texto, item);
-      if (!r || precosVistos.has(`${item.id}|${r.preco}`)) continue;
+  // Guarda as ofertas que superam a melhor atual. O aviso só sai no último lote da busca,
+  // para chegar uma única mensagem por produto, com o menor preço encontrado.
+  let novas = 0, avisos = 0, falhas = 0;
+  for (const { item, msg, r, em } of melhoresDoLote(corpo.mensagens, itens.data, vistos.data)) {
+    const { error } = await db.from("promo_tg_vistos").upsert({
+      user_id: config.user_id, chat_id: msg.chat_id.slice(0, 40), msg_id: msg.msg_id, item_id: item.id, preco: r.preco,
+      criado_em: new Date(em).toISOString(), notificado: false, oculto: false,
+      chat_nome: String(msg.chat_nome ?? "").slice(0, 80), titulo: titulo(msg.texto, item.nome),
+      link: /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(msg.link ?? "") ? msg.link : null,
+      veredito: `${r.veredito}. ${r.analise}`, avisos: r.avisos.join(" · ") || null,
+    });
+    if (error) { console.error("Falha ao registrar oferta", error.message); falhas++; } else novas++;
+  }
+
+  if (corpo.fim === true) {
+    const pendentes = await db.from("promo_tg_vistos").select("item_id,preco,link").eq("user_id", config.user_id)
+      .eq("notificado", false).eq("oculto", false).gte("criado_em", desde).order("preco").limit(500);
+    if (pendentes.error) return json({ erro: "Falha ao ler o banco" }, 500);
+    const enviados = new Set<string>();
+    for (const p of pendentes.data) {
+      const item = itens.data.find((i) => i.id === p.item_id);
+      if (!item || enviados.has(p.item_id)) continue;
+      enviados.add(p.item_id);
+      if (falhas >= 3) break;
       try {
         const resposta = await fetch(config.discord_webhook, {
           method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: montarAviso(item, r, msg.link), allowed_mentions: { parse: [] } }),
+          body: JSON.stringify({ content: montarAviso(item, { preco: Number(p.preco) }, p.link), allowed_mentions: { parse: [] } }),
         });
         await resposta.body?.cancel();
         if (!resposta.ok) { falhas++; continue; }
       } catch { falhas++; continue; }
       avisos++;
-      precosVistos.add(`${item.id}|${r.preco}`);
-      const { error } = await db.from("promo_tg_vistos").insert({ user_id: config.user_id, chat_id: msg.chat_id.slice(0, 40), msg_id: msg.msg_id, item_id: item.id, preco: r.preco,
-        chat_nome: String(msg.chat_nome ?? "").slice(0, 80), titulo: titulo(texto, item.nome),
-        link: /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(msg.link ?? "") ? msg.link : null,
-        veredito: `${r.veredito}. ${r.analise}`, avisos: r.avisos.join(" · ") || null });
-      if (error) console.error("Falha ao registrar aviso", error.message);
+      const { error } = await db.from("promo_tg_vistos").update({ notificado: true })
+        .eq("user_id", config.user_id).eq("item_id", p.item_id).eq("notificado", false);
+      if (error) console.error("Falha ao marcar aviso", error.message);
     }
   }
-  return json({ ok: true, avisos, falhas });
+  return json({ ok: true, novas, avisos, falhas });
 });

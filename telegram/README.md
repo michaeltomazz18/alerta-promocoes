@@ -1,6 +1,10 @@
 # Conectar o Telegram
 
-A cada 15 minutos (o GitHub pode atrasar), o radar lê as mensagens recentes **somente dos grupos escolhidos**,
+Para cada produto vale a menor oferta das últimas 48 horas. Só há novo aviso quando surge um preço menor
+(ou quando a anterior vence ou é ocultada). Preço suspeito ou mensagem com vários valores não entra nessa disputa.
+A execução manual faz uma busca completa das últimas 48 horas.
+
+Cerca de uma vez por hora (o GitHub decide o horário exato), o radar lê as mensagens recentes **somente dos grupos escolhidos**,
 compara com os produtos ativos e avisa no Discord com o nome do produto, o valor e o link da mensagem (quando houver).
 As ofertas avisadas também aparecem no site por 48 horas, no cartão do produto (guarda uma linha de título, preço, grupo e link). A comparação usa regras fixas, sem IA, e lê apenas texto (não lê imagens).
 

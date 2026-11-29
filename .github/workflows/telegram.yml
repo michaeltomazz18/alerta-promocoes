@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+  push:  # ao atualizar o coletor, já faz uma busca completa
+    branches: [main]
+    paths: [telegram/coletar.py, .github/workflows/telegram.yml]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +13,7 @@ concurrency:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
       CONFIGURADO: ${{ secrets.TG_SESSION != '' }}
     steps:

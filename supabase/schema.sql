@@ -125,3 +125,6 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.promo_tg_grupos(text) from public;
 grant execute on function public.promo_tg_grupos(text) to anon;
+
+-- Aviso do Telegram só para a melhor oferta
+alter table public.promo_tg_vistos add column notificado boolean not null default true;

@@ -46,15 +46,16 @@ export function combina(texto: string, nome: string): { cor: boolean } | null {
   return null;
 }
 
-// Valores em R$, ignorando preço antigo ("de R$"), parcela, cupom, desconto e frete
+// Valores ("R$ 99" ou "99 reais"), ignorando preço antigo ("de R$"), parcela, cupom, desconto e frete
 export function precos(texto: string): number[] {
   const saida: number[] = [];
-  for (const m of texto.matchAll(/R\$[\s*_~]*(\d{1,3}(?:\.\d{3})+|\d+)(,\d{1,2})?/gi)) {
+  const NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d+)(,\d{1,2})?`;
+  for (const m of texto.matchAll(new RegExp(String.raw`R\$[\s*_~]*${NUM}|(?<![\d.,$])(?<!R\$ )${NUM}[\s*_~]*reais\b`, "gi"))) {
     const antes = texto.slice(Math.max(0, m.index - 20), m.index).toLowerCase().replace(/[*_~]/g, "");
     const depois = texto.slice(m.index + m[0].length, m.index + m[0].length + 20).toLowerCase();
     if (/(\bde:?\s*|\d+\s*x\s*(de\s*)?|cupom( de)?:?\s*|desconto de\s*|economize\s*|frete:?\s*)$/.test(antes)) continue;
     if (/^[\s*_~]*(off\b|de desconto|de cashback|de volta)/.test(depois)) continue;
-    const n = Number(m[1].replace(/\./g, "") + (m[2] ?? "").replace(",", "."));
+    const n = Number((m[1] ?? m[3]).replace(/\./g, "") + (m[2] ?? m[4] ?? "").replace(",", "."));
     if (n > 0) saida.push(n);
   }
   return saida;
@@ -107,4 +108,32 @@ const limpar = (s: string) => s.replace(/\s+/g, " ").trim();
 export function montarAviso(item: { nome: string }, r: { preco: number }, link?: unknown): string {
   const valido = typeof link === "string" && /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(link);
   return `**${limpar(item.nome).slice(0, 150)}**: ${brl(r.preco)}` + (valido ? `\n[Ver oferta](<${link}>)` : "");
+}
+
+export const VALIDADE = 48 * 3600_000; // depois disso a oferta deixa de ser "a atual"
+
+// Para cada produto, a mensagem mais barata do lote que supera a melhor oferta ainda válida.
+// Preço suspeito ou mensagem com vários valores não vira "melhor": um engano bloquearia as ofertas reais.
+// deno-lint-ignore no-explicit-any
+export function melhoresDoLote(mensagens: any[], itens: any[], existentes: any[], agora = Date.now()) {
+  const saida = [];
+  for (const item of itens) {
+    const doItem = existentes.filter((v) => v.item_id === item.id);
+    const ocultas = doItem.filter((v) => v.oculto);
+    let limite = Math.min(Infinity, ...doItem.filter((v) => !v.oculto).map((v) => Number(v.preco)));
+    let melhor = null;
+    for (const msg of mensagens) {
+      if (typeof msg?.texto !== "string" || !Number.isSafeInteger(msg.msg_id) || typeof msg.chat_id !== "string") continue;
+      const em = Number(msg.data) * 1000;
+      if (!(em >= agora - VALIDADE && em <= agora + 3600_000)) continue;
+      const texto = msg.texto.slice(0, 4000);
+      const r = analisarMensagem(texto, item);
+      if (!r || r.preco >= limite || r.avisos.some((a) => /Muito abaixo|vários valores/.test(a))) continue;
+      if (ocultas.some((v) => Number(v.preco) === r.preco || (v.chat_id === msg.chat_id && Number(v.msg_id) === msg.msg_id))) continue;
+      limite = r.preco;
+      melhor = { item, msg: { ...msg, texto }, r, em };
+    }
+    if (melhor) saida.push(melhor);
+  }
+  return saida;
 }

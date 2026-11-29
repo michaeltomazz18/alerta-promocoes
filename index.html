@@ -172,7 +172,7 @@ function cartao(i, ofertas = []) {
     i.analise && !i.erro?.startsWith("Não consegui atualizar") && el("div", { textContent: "📊 " + i.analise, style: "margin-top:6px" }),
     i.erro && el("div", { className: "er", textContent: i.erro }),
     ofertas.length > 0 && el("div", { style: "margin-top:12px" },
-      el("div", { className: "mu", textContent: "Alternativas no Telegram (últimas 48 h). O preço é lido da mensagem: confira antes de comprar." }),
+      el("div", { className: "mu", textContent: "Melhores ofertas no Telegram (últimas 48 h), da mais barata para a mais cara. O preço é lido da mensagem: confira antes de comprar." }),
       ...ofertas.map(alternativa)),
     el("div", { className: "linha", style: "margin-top:10px" }, verificar, pausar, mover, excluir));
 }

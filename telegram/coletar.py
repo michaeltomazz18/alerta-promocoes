@@ -18,7 +18,10 @@ from telethon.sessions import StringSession
 URL = "https://fjlbefddoimogeyssydd.supabase.co/functions/v1/promo-telegram"
 URL_GRUPOS = "https://fjlbefddoimogeyssydd.supabase.co/rest/v1/rpc/promo_tg_grupos"
 CHAVE_PUBLICA = "sb_publishable_mtYJbQ5uUC-XqibBjtkY5Q_kr-aExN0"  # a mesma que o site usa; sozinha não dá acesso à lista
-JANELA = timedelta(hours=6)  # folga para atrasos do agendamento; o radar ignora o que já avisou
+# Execução agendada olha 6 horas (folga para atrasos). Execução manual ou após atualização olha 48 horas
+COMPLETA = os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch")
+JANELA = timedelta(hours=48 if COMPLETA else 6)
+LIMITE_POR_GRUPO = 1500 if COMPLETA else 400
 
 
 def link(chat, msg_id):
@@ -58,9 +61,9 @@ def corresponde(escolha, d):
     return bool(procurado) and procurado == nome
 
 
-def enviar(mensagens, chave):
+def enviar(mensagens, chave, fim):
     pedido = urllib.request.Request(
-        URL, data=json.dumps({"mensagens": mensagens}).encode(),
+        URL, data=json.dumps({"mensagens": mensagens, "fim": fim}).encode(),
         headers={"Content-Type": "application/json", "x-telegram-chave": chave},
     )
     with urllib.request.urlopen(pedido, timeout=120) as resposta:
@@ -98,7 +101,7 @@ async def coletar(extras=()):
                 continue
             achadas |= iguais
             lidos += 1
-            async for m in client.iter_messages(d.entity, limit=200):
+            async for m in client.iter_messages(d.entity, limit=LIMITE_POR_GRUPO):
                 if m.date < limite:
                     break
                 if m.message:
@@ -114,16 +117,15 @@ def main():
     extras = grupos_extras(os.environ["RADAR_CHAVE"])
     print(f"Grupos na lista extra: {len(extras)}.")
     mensagens, lidos, total, faltando = asyncio.run(coletar(extras))
-    mensagens.sort(key=lambda m: m.pop("data"), reverse=True)  # mais novas primeiro
-    avisos = falhas = 0
-    for i in range(0, len(mensagens), 200):
-        r = enviar(mensagens[i:i + 200], os.environ["RADAR_CHAVE"])
+    novas = avisos = falhas = 0
+    lotes = [mensagens[i:i + 200] for i in range(0, len(mensagens), 200)] or [[]]
+    for n, lote in enumerate(lotes, 1):  # o aviso sai só no último lote, com o menor preço de cada produto
+        r = enviar(lote, os.environ["RADAR_CHAVE"], fim=n == len(lotes))
+        novas += r["novas"]
         avisos += r["avisos"]
         falhas += r["falhas"]
-        if r["avisos"] or r["falhas"]:
-            break  # o restante fica para a próxima execução, para não inundar o Discord
     print(f"Grupos lidos: {lidos}. Escolhidos encontrados: {total - len(faltando)}/{total}. "
-          f"Mensagens: {len(mensagens)}. Avisos: {avisos}. Falhas: {falhas}.")
+          f"Mensagens: {len(mensagens)}. Ofertas melhores: {novas}. Avisos: {avisos}. Falhas: {falhas}.")
     if faltando:  # só a posição na lista: o nome não pode aparecer no registro público
         print("Não encontrados, pela posição (TG_CHATS e depois a lista extra):", ", ".join(map(str, faltando)))
     if lidos == 0:
