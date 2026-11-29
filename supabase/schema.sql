@@ -115,3 +115,13 @@ create policy promo_tg_ocultar on public.promo_tg_vistos for update to authentic
   with check (user_id = auth.uid());
 grant select on public.promo_tg_vistos to authenticated;
 grant update (oculto) on public.promo_tg_vistos to authenticated;
+
+-- Lista extra de grupos do Telegram
+alter table public.promo_config add column telegram_grupos text;
+create function public.promo_tg_grupos(chave text) returns setof text
+language sql stable security definer set search_path = '' as $$
+  select btrim(g) from public.promo_config c, regexp_split_to_table(c.telegram_grupos, E'\n') g
+  where chave ~ '^[a-f0-9]{64}$' and c.telegram_chave = chave and btrim(g) <> ''
+$$;
+revoke all on function public.promo_tg_grupos(text) from public;
+grant execute on function public.promo_tg_grupos(text) to anon;

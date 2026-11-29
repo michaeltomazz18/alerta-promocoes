@@ -16,6 +16,8 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 
 URL = "https://fjlbefddoimogeyssydd.supabase.co/functions/v1/promo-telegram"
+URL_GRUPOS = "https://fjlbefddoimogeyssydd.supabase.co/rest/v1/rpc/promo_tg_grupos"
+CHAVE_PUBLICA = "sb_publishable_mtYJbQ5uUC-XqibBjtkY5Q_kr-aExN0"  # a mesma que o site usa; sozinha não dá acesso à lista
 JANELA = timedelta(hours=6)  # folga para atrasos do agendamento; o radar ignora o que já avisou
 
 
@@ -47,8 +49,13 @@ def corresponde(escolha, d):
     usuario = re.fullmatch(r"(?:@|(?:https?://)?t\.me/)([A-Za-z0-9_]+)/?", escolha)
     if usuario:
         return (getattr(d.entity, "username", None) or "").lower() == usuario.group(1).lower()
-    # o nome precisa ser igual (não basta conter), para não ler grupo que não foi escolhido
-    return bool(simples(escolha)) and simples(escolha) == simples(d.name)
+    # o nome precisa ser igual (não basta conter), para não ler grupo que não foi escolhido.
+    # Um * no fim aceita nomes que começam assim, para nomes longos cortados na tela
+    inicio = escolha.endswith("*")
+    procurado, nome = simples(escolha), simples(d.name)
+    if inicio:
+        return len(procurado) >= 12 and nome.startswith(procurado)
+    return bool(procurado) and procurado == nome
 
 
 def enviar(mensagens, chave):
@@ -60,8 +67,23 @@ def enviar(mensagens, chave):
         return json.load(resposta)
 
 
-async def coletar():
-    escolhas = ler_escolhas(os.environ["TG_CHATS"])
+def grupos_extras(chave):
+    """Grupos guardados no banco do radar, somados aos do TG_CHATS."""
+    pedido = urllib.request.Request(
+        URL_GRUPOS, data=json.dumps({"chave": chave}).encode(),
+        headers={"Content-Type": "application/json", "apikey": CHAVE_PUBLICA},
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=30) as resposta:
+            return [x for x in json.load(resposta) if isinstance(x, str)]
+    except Exception:
+        print("Não consegui ler a lista extra de grupos; usando só o TG_CHATS.")
+        return []
+
+
+async def coletar(extras=()):
+    # os extras vêm depois, para a posição informada continuar valendo para o TG_CHATS
+    escolhas = ler_escolhas(os.environ["TG_CHATS"]) + list(extras)
     client = TelegramClient(StringSession(os.environ["TG_SESSION"]), int(os.environ["TG_API_ID"]),
                             os.environ["TG_API_HASH"], receive_updates=False)
     await client.connect()
@@ -89,7 +111,9 @@ async def coletar():
 
 
 def main():
-    mensagens, lidos, total, faltando = asyncio.run(coletar())
+    extras = grupos_extras(os.environ["RADAR_CHAVE"])
+    print(f"Grupos na lista extra: {len(extras)}.")
+    mensagens, lidos, total, faltando = asyncio.run(coletar(extras))
     mensagens.sort(key=lambda m: m.pop("data"), reverse=True)  # mais novas primeiro
     avisos = falhas = 0
     for i in range(0, len(mensagens), 200):
@@ -101,7 +125,7 @@ def main():
     print(f"Grupos lidos: {lidos}. Escolhidos encontrados: {total - len(faltando)}/{total}. "
           f"Mensagens: {len(mensagens)}. Avisos: {avisos}. Falhas: {falhas}.")
     if faltando:  # só a posição na lista: o nome não pode aparecer no registro público
-        print("Não encontrados, pela posição no TG_CHATS:", ", ".join(map(str, faltando)))
+        print("Não encontrados, pela posição (TG_CHATS e depois a lista extra):", ", ".join(map(str, faltando)))
     if lidos == 0:
         sys.exit("Nenhum dos grupos escolhidos foi encontrado.")
 

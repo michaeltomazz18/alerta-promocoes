@@ -28,6 +28,9 @@ maiúsculas podem ser ignorados) ou `@usuario` / `https://t.me/usuario`, quando 
 Sua conta precisa participar do grupo. Depois, rode **Actions → Ofertas do Telegram → Run workflow**:
 o registro mostra quantos foram encontrados e a posição dos que faltaram. Grupos com o mesmo nome são todos lidos.
 
+Além do `TG_CHATS`, o radar lê uma lista extra guardada no banco (`promo_config.telegram_grupos`, um nome por linha;
+`*` no fim aceita o começo de um nome longo). Quem controla o banco ou o `RADAR_CHAVE` tem acesso a essa lista.
+
 **Desconectar:** no Telegram, Configurações → Dispositivos → encerre a sessão criada, e apague os Secrets no GitHub.
 
 O GitHub pode desativar agendamentos de repositórios sem atividade por 60 dias; reative na aba Actions.
