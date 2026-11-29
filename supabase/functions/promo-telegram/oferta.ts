@@ -8,8 +8,21 @@ const OPCIONAIS = ["com", "de", "da", "do", "para", "e", "pwm", "placa", "video"
 const CORES = ["branco", "preto"];
 const CITA_COR = / (branco|preto|ice|snow|rosa|pink|vermelho|azul|roxo|verde|cinza|prata) /;
 const APELIDOS: Record<string, string[]> = { branco: ["ice", "snow"] };
-// computador montado ou notebook cita as peças, mas não é a peça procurada
-const MONTADO = / (pc gamer|pc completo|computador|notebook|laptop) /;
+// Anúncio de conjunto (kit, PC montado, processador + placa-mãe) quando a procura é por uma peça só
+const CPU = / (ryzen [3579] (pro )?\d{4}[a-z0-9]*|i[3579] \d{4,5}[a-z]*) /;
+const PLACA_MAE = / (placa mae|motherboard|(a[356]20|b[3-8][567]0|x[3-8]70|h[3-8][1-7]0|z[3-8][79]0)[a-z]?) /;
+export function ehConjunto(textoOriginal: string, textoNormalizado: string, nomeNormalizado: string): boolean {
+  const t = ` ${textoNormalizado} `, n = ` ${nomeNormalizado} `;
+  const montado = / (pc gamer|pc completo|computador|notebook|laptop) /;
+  if (montado.test(t) && !montado.test(n)) return true;
+  // em memórias, "kit" costuma ser só o par de módulos
+  if (/ (kit|combo) /.test(t) && !/ (kit|combo) | ddr\d/.test(n)) return true;
+  if (/ (kit|combo) (de )?(upgrade|processador|placa) /.test(t) && !/ (kit|combo) /.test(n)) return true;
+  if (/\S\s+\+\s+(\S+\s+){0,3}?(placa|processador|ryzen|core i\d|mem[oó]ria|ssd|[abhxz]\d{3}m?\b)/i.test(textoOriginal) && !n.includes(" kit ")) return true;
+  const procuraCpu = CPU.test(n) || n.includes(" processador ");
+  const procuraPlaca = !procuraCpu && PLACA_MAE.test(n);
+  return (procuraCpu && PLACA_MAE.test(t)) || (procuraPlaca && CPU.test(t));
+}
 const DESCARTAR = / (usado|seminovo|recondicionado|remanufaturado|open box) /;
 
 // Os termos precisam estar em até 3 linhas seguidas, para não misturar produtos de uma lista
@@ -21,7 +34,7 @@ export function combina(texto: string, nome: string): { cor: boolean } | null {
   const termos = todos.filter((t) => !CORES.includes(t));
   if (!termos.length) return null;
   const inteiro = ` ${normalizar(texto)} `;
-  if (DESCARTAR.test(inteiro) || (MONTADO.test(inteiro) && !MONTADO.test(` ${procurado} `))) return null;
+  if (DESCARTAR.test(inteiro) || ehConjunto(texto, inteiro.trim(), procurado)) return null;
   const linhas = texto.split("\n").map(normalizar).filter(Boolean);
   for (let i = 0; i < linhas.length; i++) {
     const trecho = ` ${linhas.slice(i, i + 3).join(" ")} `;

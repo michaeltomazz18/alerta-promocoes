@@ -21,6 +21,22 @@ export function simplificar(consulta: string): string {
     .filter((t) => t && !OPCIONAIS.includes(t) && !["controladora", "branco", "preto", "full", "modular"].includes(t) && !/^\d+(mm|cm)$/.test(t)).join(" ");
 }
 
+// Anúncio de conjunto (kit, PC montado, processador + placa-mãe) quando a procura é por uma peça só
+const CPU = / (ryzen [3579] (pro )?\d{4}[a-z0-9]*|i[3579] \d{4,5}[a-z]*) /;
+const PLACA_MAE = / (placa mae|motherboard|(a[356]20|b[3-8][567]0|x[3-8]70|h[3-8][1-7]0|z[3-8][79]0)[a-z]?) /;
+export function ehConjunto(textoOriginal: string, textoNormalizado: string, nomeNormalizado: string): boolean {
+  const t = ` ${textoNormalizado} `, n = ` ${nomeNormalizado} `;
+  const montado = / (pc gamer|pc completo|computador|notebook|laptop) /;
+  if (montado.test(t) && !montado.test(n)) return true;
+  // em memórias, "kit" costuma ser só o par de módulos
+  if (/ (kit|combo) /.test(t) && !/ (kit|combo) | ddr\d/.test(n)) return true;
+  if (/ (kit|combo) (de )?(upgrade|processador|placa) /.test(t) && !/ (kit|combo) /.test(n)) return true;
+  if (/\S\s+\+\s+(\S+\s+){0,3}?(placa|processador|ryzen|core i\d|mem[oó]ria|ssd|[abhxz]\d{3}m?\b)/i.test(textoOriginal) && !n.includes(" kit ")) return true;
+  const procuraCpu = CPU.test(n) || n.includes(" processador ");
+  const procuraPlaca = !procuraCpu && PLACA_MAE.test(n);
+  return (procuraCpu && PLACA_MAE.test(t)) || (procuraPlaca && CPU.test(t));
+}
+
 const DESCARTAR = ["usado", "seminovo", "recondicionado", "remanufaturado", "open box"];
 
 // deno-lint-ignore no-explicit-any
@@ -39,6 +55,7 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
     if (!termos.every((t) => [t, ...(APELIDOS[t] ?? [])].some((v) => palavras.includes(` ${v} `)))) continue;
     if (semCor && CITA_COR.test(palavras)) continue; // se o anúncio cita uma cor, ela precisa ser a pedida
     if (DESCARTAR.some((d) => palavras.includes(` ${d} `) && !termos.includes(d))) continue;
+    if (ehConjunto(titulo, palavras.trim(), nome)) continue;
     compativeis.push({ preco, titulo, loja: String(r.source ?? "Loja"), url });
   }
   if (!compativeis.length) return null;
