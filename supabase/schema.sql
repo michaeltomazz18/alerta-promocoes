@@ -128,3 +128,10 @@ grant execute on function public.promo_tg_grupos(text) to anon;
 
 -- Aviso do Telegram só para a melhor oferta
 alter table public.promo_tg_vistos add column notificado boolean not null default true;
+
+-- Pesquisas separadas por pessoa
+alter table public.promo_itens drop constraint promo_itens_lista_check;
+update public.promo_itens set lista = case lista when 'minhas' then 'Keven' when 'sarah' then 'Sarah' else lista end;
+alter table public.promo_itens alter column lista set default 'Keven';
+alter table public.promo_itens add constraint promo_itens_lista_check
+  check (char_length(lista) between 1 and 40 and lista = btrim(lista) and lista !~ '[[:cntrl:]]');

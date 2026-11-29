@@ -1,5 +1,7 @@
-// Resumo diário no Discord: uma seção por lista; apaga o resumo anterior depois de enviar o novo
-const NOMES = { minhas: "Minhas pesquisas", sarah: "Pesquisas da Sarah" } as const;
+// Resumo diário no Discord: uma seção por pessoa; apaga o resumo anterior depois de enviar o novo
+const PRIMEIROS = ["Keven", "Sarah"];
+// o nome é digitado no site: tira o que o Discord trataria como formatação
+export const nomeLimpo = (n: unknown) => String(n ?? "").replace(/[*_~`|<>\[\]\\]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "Sem nome";
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const quando = (d: string) => new Date(d).toLocaleString("pt-BR", {
   timeZone: "America/Fortaleza", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
@@ -40,11 +42,14 @@ export function blocoItem(i: any, agora = new Date()): string {
 export function montarMensagens(itens: any[], agora = new Date()): string[] {
   const data = agora.toLocaleDateString("pt-BR", { timeZone: "America/Fortaleza", day: "2-digit", month: "2-digit" });
   const saida: string[] = [];
-  for (const lista of ["minhas", "sarah"] as const) {
-    const titulo = `📋 __**${NOMES[lista]}**__ · ${data}`;
-    const blocos = itens.filter((i) => i.lista === lista).map((i) => blocoItem(i, agora));
+  const posicao = (p: string) => PRIMEIROS.includes(p) ? PRIMEIROS.indexOf(p) : PRIMEIROS.length;
+  const pessoas = [...new Set<string>(itens.map((i) => i.lista))].sort((a, b) => posicao(a) - posicao(b) || a.localeCompare(b, "pt-BR"));
+  if (!pessoas.length) return [`📋 __**Radar de Promoções**__ · ${data}\n\nNenhum produto ativo.`];
+  for (const pessoa of pessoas) {
+    const titulo = `📋 __**Pesquisas de ${nomeLimpo(pessoa)}**__ · ${data}`;
+    const blocos = itens.filter((i) => i.lista === pessoa).map((i) => blocoItem(i, agora));
     let atual = titulo;
-    for (const b of blocos.length ? blocos : ["Nenhum produto ativo nesta lista."]) {
+    for (const b of blocos) {
       if (atual.length + b.length + 2 > 1950) { saida.push(atual); atual = `${titulo} (continuação)`; }
       atual += `\n\n${b}`;
     }

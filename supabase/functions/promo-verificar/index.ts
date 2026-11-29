@@ -2,7 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { extrairPreco } from "./preco.ts";
 import { buscarPorNome, type Oferta } from "./busca.ts";
 import { analisar, precoHabitual } from "./historico.ts";
-import { montarMensagens, publicarResumo, veredito } from "./resumo.ts";
+import { montarMensagens, nomeLimpo, publicarResumo, veredito } from "./resumo.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const cors = {
@@ -115,7 +115,7 @@ async function verificar(item: any, webhook?: string, chave?: string) {
       try {
         const motivo = (alvo != null ? `Seu preço-alvo: ${reais(alvo)}\n` : "") + `Análise: ${analise}`;
         const onde = oferta ? `Loja: ${oferta.loja}\nAnúncio: ${oferta.titulo.slice(0, 200)}\n` : "";
-        await discord(webhook, `🔥 **Promoção: ${item.nome}**\n${item.lista === "sarah" ? "Pesquisas da Sarah" : "Minhas pesquisas"}\nAgora: **${reais(preco)}**\n${motivo}\n${onde}${item.url ?? oferta?.url}`);
+        await discord(webhook, `🔥 **Promoção: ${item.nome}**\nPesquisa de ${nomeLimpo(item.lista)}\nAgora: **${reais(preco)}**\n${motivo}\n${onde}${item.url ?? oferta?.url}`);
         avisado = preco;
       } catch (e) { erro = "Falha ao avisar no Discord: " + (e as Error).message.slice(0, 120); }
     }
@@ -161,7 +161,7 @@ Deno.serve(async (req) => {
   if (usuario) q = q.eq("user_id", usuario);
   if (typeof corpo.item_id === "string") q = q.eq("id", corpo.item_id);
   else {
-    if (corpo.lista === "minhas" || corpo.lista === "sarah") q = q.eq("lista", corpo.lista);
+    if (typeof corpo.lista === "string") q = q.eq("lista", corpo.lista.slice(0, 40));
     // Buscas por nome gastam cota do SerpApi. No resumo das 08:00, atualiza o que não foi visto há 3 horas;
     // na verificação de 3 em 3 horas, só as nunca verificadas; no botão do site, no máximo uma vez por dia
     const horas = corpo.resumo ? 3 : 23;
