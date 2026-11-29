@@ -103,7 +103,8 @@ export function analisarMensagem(texto: string, item: any) {
 
 const limpar = (s: string) => s.replace(/\s+/g, " ").trim();
 
-// Aviso curto no Discord: só o componente e o valor (os detalhes ficam no site)
-export function montarAviso(item: { nome: string }, r: { preco: number }): string {
-  return `**${limpar(item.nome).slice(0, 150)}**: ${brl(r.preco)}`;
+// Aviso curto no Discord: componente, valor e link da mensagem (os detalhes ficam no site)
+export function montarAviso(item: { nome: string }, r: { preco: number }, link?: unknown): string {
+  const valido = typeof link === "string" && /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(link);
+  return `**${limpar(item.nome).slice(0, 150)}**: ${brl(r.preco)}` + (valido ? `\n[Ver oferta](<${link}>)` : "");
 }
