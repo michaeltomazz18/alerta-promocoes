@@ -20,6 +20,14 @@ O Telegram coloca sob observação contas que usam programas não oficiais. Ativ
 5. Em **Actions → Ofertas do Telegram → Run workflow**, faça o primeiro teste.
 6. Exclua o codespace.
 
+## Adicionar ou trocar grupos
+Não precisa fazer login de novo. Em **Settings → Secrets and variables → Actions**, edite `TG_CHATS`
+(o ícone de lápis) e escreva **a lista completa, um grupo por linha**: os antigos e os novos.
+O GitHub não mostra o valor anterior. Use o nome do grupo como aparece no Telegram (emojis, acentos e
+maiúsculas podem ser ignorados) ou `@usuario` / `https://t.me/usuario`, quando houver. Links de convite não funcionam.
+Sua conta precisa participar do grupo. Depois, rode **Actions → Ofertas do Telegram → Run workflow**:
+o registro mostra quantos foram encontrados e a posição dos que faltaram. Grupos com o mesmo nome são todos lidos.
+
 **Desconectar:** no Telegram, Configurações → Dispositivos → encerre a sessão criada, e apague os Secrets no GitHub.
 
 O GitHub pode desativar agendamentos de repositórios sem atividade por 60 dias; reative na aba Actions.
