@@ -103,16 +103,7 @@ export function analisarMensagem(texto: string, item: any) {
 
 const limpar = (s: string) => s.replace(/\s+/g, " ").trim();
 
-// deno-lint-ignore no-explicit-any
-export function montarAviso(item: any, msg: any, r: NonNullable<ReturnType<typeof analisarMensagem>>): string {
-  const link = /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(msg.link ?? "") ? `\n[Abrir no Telegram](<${msg.link}>)` : "";
-  // crases removidas para o trecho não escapar do bloco de código
-  const trecho = String(msg.texto).replace(/`/g, "'").trim().slice(0, 700);
-  return [
-    `📨 **Telegram: ${limpar(item.nome).slice(0, 150)}**`,
-    item.lista === "sarah" ? "Pesquisas da Sarah" : "Minhas pesquisas",
-    `Preço lido na mensagem: **${brl(r.preco)}**`, r.veredito, `Análise: ${r.analise}`, ...r.avisos,
-    `Grupo: ${limpar(String(msg.chat_nome ?? "")).slice(0, 80)}`,
-    "```\n" + trecho + "\n```",
-  ].join("\n") + link;
+// Aviso curto no Discord: só o componente e o valor (os detalhes ficam no site)
+export function montarAviso(item: { nome: string }, r: { preco: number }): string {
+  return `**${limpar(item.nome).slice(0, 150)}**: ${brl(r.preco)}`;
 }

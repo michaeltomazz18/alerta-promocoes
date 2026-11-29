@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
         const resposta = await fetch(config.discord_webhook, {
           method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: montarAviso(item, { ...msg, texto }, r), allowed_mentions: { parse: [] } }),
+          body: JSON.stringify({ content: montarAviso(item, r), allowed_mentions: { parse: [] } }),
         });
         await resposta.body?.cancel();
         if (!resposta.ok) { falhas++; continue; }
