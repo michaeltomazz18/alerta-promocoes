@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      completa:
+        description: "Buscar as últimas 48 horas"
+        type: boolean
+        default: true
   push:  # ao atualizar o coletor, já faz uma busca completa
     branches: [main]
     paths: [telegram/coletar.py, .github/workflows/telegram.yml]
@@ -33,3 +38,4 @@ jobs:
           TG_SESSION: ${{ secrets.TG_SESSION }}
           TG_CHATS: ${{ secrets.TG_CHATS }}
           RADAR_CHAVE: ${{ secrets.RADAR_CHAVE }}
+          BUSCA_COMPLETA: ${{ inputs.completa }}

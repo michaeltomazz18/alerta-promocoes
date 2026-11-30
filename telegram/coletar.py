@@ -18,8 +18,9 @@ from telethon.sessions import StringSession
 URL = "https://fjlbefddoimogeyssydd.supabase.co/functions/v1/promo-telegram"
 URL_GRUPOS = "https://fjlbefddoimogeyssydd.supabase.co/rest/v1/rpc/promo_tg_grupos"
 CHAVE_PUBLICA = "sb_publishable_mtYJbQ5uUC-XqibBjtkY5Q_kr-aExN0"  # a mesma que o site usa; sozinha não dá acesso à lista
-# Execução agendada olha 6 horas (folga para atrasos). Execução manual ou após atualização olha 48 horas
-COMPLETA = os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch")
+# Execução agendada olha 6 horas (folga para atrasos). Execução manual ou após atualização olha 48 horas.
+# O disparo automático do radar (a cada 30 minutos) pede a busca curta
+COMPLETA = os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch") and os.environ.get("BUSCA_COMPLETA") != "false"
 JANELA = timedelta(hours=48 if COMPLETA else 6)
 LIMITE_POR_GRUPO = 1500 if COMPLETA else 400
 

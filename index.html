@@ -78,6 +78,14 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <button>Salvar</button>
     </form>
 
+    <form id="fGit" class="card">
+      <h2>Busca no Telegram a cada 30 minutos</h2>
+      <label>Chave do GitHub (token)<input name="chave" type="password" autocomplete="off" placeholder="github_pat_..."></label>
+      <p class="mu" id="estadoGit"></p>
+      <p class="mu">Sem essa chave, a busca roda pela agenda do GitHub, que costuma atrasar (a cada 40 a 55 minutos). Crie em <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">github.com → novo token</a>: em Repository access escolha "Only select repositories" → alerta-promocoes; em Permissions adicione Actions com "Read and write". Cole somente neste campo.</p>
+      <button>Salvar</button>
+    </form>
+
     <form id="fHook" class="card">
       <h2>Notificações no Discord</h2>
       <label>URL do webhook<input name="hook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
@@ -245,7 +253,7 @@ async function carregar() {
 
 async function tela(sessao) {
   $("login").hidden = !!sessao; $("app").hidden = !sessao;
-  if (!sessao) { $("lista").replaceChildren(); $("fHook").reset(); $("fChave").reset(); $("fTg").reset(); return; }
+  if (!sessao) { $("lista").replaceChildren(); $("fHook").reset(); $("fChave").reset(); $("fTg").reset(); $("fGit").reset(); return; }
   try {
     await carregar();
     preencherQuem();
@@ -253,6 +261,8 @@ async function tela(sessao) {
     $("fChave").chave.value = c.data?.serpapi_key || "";
     $("fTg").elements.chave.value = c.data?.telegram_chave || "";
     $("fHook").hook.value = c.data?.discord_webhook || "";
+    const g = await sb.from("promo_config").select("user_id").not("github_token", "is", null).maybeSingle(); ok(g);
+    estadoGit(!!g.data);
   } catch (e) { aviso(e.message); }
 }
 
@@ -308,6 +318,17 @@ $("fTg").onsubmit = (ev) => { ev.preventDefault();
     const r = await sb.from("promo_config").upsert({ user_id: data.user.id, telegram_chave: v || null });
     if (r.error) throw new Error("Chave inválida");
     aviso("Chave do Telegram salva.");
+  });
+};
+// a chave do GitHub não volta para a tela depois de salva
+const estadoGit = (salva) => { $("estadoGit").textContent = salva ? "✅ Chave salva. Para trocar, cole a nova e salve; vazio + Salvar remove." : "Nenhuma chave salva."; };
+$("fGit").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target;
+  ocupado(ev.submitter, async () => {
+    const v = f.elements.chave.value.trim();
+    const { data } = await sb.auth.getUser();
+    const r = await sb.from("promo_config").upsert({ user_id: data.user.id, github_token: v || null });
+    if (r.error) throw new Error("Chave inválida: ela começa com github_pat_");
+    f.reset(); estadoGit(!!v); aviso(v ? "Chave salva. A próxima busca sai no minuto 02 ou 32." : "Chave removida.");
   });
 };
 $("resumo").onclick = (ev) => ocupado(ev.target, async () => { aviso("Atualizando preços e montando o resumo…"); await chamar({ resumo: true }); await carregar(); aviso("Resumo enviado. Confira o Discord."); });

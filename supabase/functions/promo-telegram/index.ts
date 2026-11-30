@@ -1,4 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { melhorMomento, montarMomento } from "./momento.ts";
 import { melhoresDoLote, montarAviso, normalizar, VALIDADE } from "./oferta.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -45,30 +46,57 @@ Deno.serve(async (req) => {
     if (error) { console.error("Falha ao registrar oferta", error.message); falhas++; } else novas++;
   }
 
+  let momentos = 0;
   if (corpo.fim === true) {
+    const enviar = async (content: string) => {
+      try {
+        const resposta = await fetch(config.discord_webhook, {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+        });
+        await resposta.body?.cancel();
+        return resposta.ok;
+      } catch { return false; }
+    };
+    const marcar = async (itemId: string) => {
+      const { error } = await db.from("promo_tg_vistos").update({ notificado: true })
+        .eq("user_id", config.user_id).eq("item_id", itemId).eq("notificado", false);
+      if (error) console.error("Falha ao marcar aviso", error.message);
+    };
+    const enviados = new Set<string>();
+
+    // 1) Melhor momento para comprar: compara a oferta recente com o histórico do site e do Telegram
+    const historico = new Date(Date.now() - 60 * 86400_000).toISOString();
+    for (const item of itens.data) {
+      const site = await db.from("promo_precos").select("preco,em").eq("item_id", item.id)
+        .gte("em", historico).order("em", { ascending: false }).limit(1000);
+      const tg = await db.from("promo_tg_vistos").select("preco,criado_em,avisos,oculto,link").eq("user_id", config.user_id)
+        .eq("item_id", item.id).not("titulo", "is", null).gte("criado_em", historico).order("criado_em", { ascending: false }).limit(1000);
+      if (site.error || tg.error) { falhas++; continue; }
+      const m = melhorMomento(item, site.data, tg.data);
+      if (!m) continue;
+      if (!(await enviar(montarMomento(item.nome, m, m.oferta.link)))) { falhas++; enviados.add(item.id); continue; }
+      momentos++;
+      enviados.add(item.id);
+      const { error } = await db.from("promo_itens").update({ momento_preco: m.preco, momento_em: new Date().toISOString() }).eq("id", item.id);
+      if (error) console.error("Falha ao guardar o aviso de momento", error.message);
+      await marcar(item.id);
+    }
+
+    // 2) Aviso curto para as demais ofertas que superaram a melhor anterior
     const pendentes = await db.from("promo_tg_vistos").select("item_id,preco,link").eq("user_id", config.user_id)
       .eq("notificado", false).eq("oculto", false).gte("criado_em", desde).order("preco").limit(500);
     if (pendentes.error) return json({ erro: "Falha ao ler o banco" }, 500);
-    const enviados = new Set<string>();
     for (const p of pendentes.data) {
       const item = itens.data.find((i) => i.id === p.item_id);
       if (!item || enviados.has(p.item_id)) continue;
       enviados.add(p.item_id);
       if (falhas >= 3) break;
-      try {
-        const resposta = await fetch(config.discord_webhook, {
-          method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: montarAviso(item, { preco: Number(p.preco) }, p.link), allowed_mentions: { parse: [] } }),
-        });
-        await resposta.body?.cancel();
-        if (!resposta.ok) { falhas++; continue; }
-      } catch { falhas++; continue; }
+      if (!(await enviar(montarAviso(item, { preco: Number(p.preco) }, p.link)))) { falhas++; continue; }
       avisos++;
-      const { error } = await db.from("promo_tg_vistos").update({ notificado: true })
-        .eq("user_id", config.user_id).eq("item_id", p.item_id).eq("notificado", false);
-      if (error) console.error("Falha ao marcar aviso", error.message);
+      await marcar(p.item_id);
     }
   }
-  return json({ ok: true, novas, avisos, falhas });
+  return json({ ok: true, novas, avisos: avisos + momentos, momentos, falhas });
 });

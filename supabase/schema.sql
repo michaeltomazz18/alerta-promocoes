@@ -135,3 +135,20 @@ update public.promo_itens set lista = case lista when 'minhas' then 'Keven' when
 alter table public.promo_itens alter column lista set default 'Keven';
 alter table public.promo_itens add constraint promo_itens_lista_check
   check (char_length(lista) between 1 and 40 and lista = btrim(lista) and lista !~ '[[:cntrl:]]');
+
+-- Melhor momento para comprar e busca no Telegram a cada 30 minutos
+alter table public.promo_itens add column momento_preco numeric, add column momento_em timestamptz;
+alter table public.promo_config add column github_token text
+  check (github_token is null or github_token ~ '^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$');
+create function public.promo_disparar_telegram() returns void
+language sql security definer set search_path = '' as $$
+  select net.http_post(
+    url := 'https://api.github.com/repos/michaeltomazz18/alerta-promocoes/actions/workflows/telegram.yml/dispatches',
+    headers := jsonb_build_object('Authorization', 'Bearer ' || c.github_token, 'Accept', 'application/vnd.github+json',
+      'Content-Type', 'application/json', 'User-Agent', 'radar-de-promocoes'),
+    body := '{"ref":"main","inputs":{"completa":"false"}}'::jsonb)
+  from public.promo_config c join public.promo_donos d on d.user_id = c.user_id
+  where c.github_token is not null limit 1
+$$;
+revoke all on function public.promo_disparar_telegram() from public, anon, authenticated;
+select cron.schedule('promo-telegram-30min', '2,32 * * * *', 'select public.promo_disparar_telegram()');

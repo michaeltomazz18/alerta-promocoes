@@ -4,7 +4,7 @@ Para cada produto vale a menor oferta das últimas 48 horas. Só há novo aviso 
 (ou quando a anterior vence ou é ocultada). Preço suspeito ou mensagem com vários valores não entra nessa disputa.
 A execução manual faz uma busca completa das últimas 48 horas.
 
-Cerca de uma vez por hora (o GitHub decide o horário exato), o radar lê as mensagens recentes **somente dos grupos escolhidos**,
+A cada 30 minutos, se a chave do GitHub estiver salva no site (sem ela, a agenda do GitHub roda a cada 40 a 55 minutos), o radar lê as mensagens recentes **somente dos grupos escolhidos**,
 compara com os produtos ativos e avisa no Discord com o nome do produto, o valor e o link da mensagem (quando houver).
 As ofertas avisadas também aparecem no site por 48 horas, no cartão do produto (guarda uma linha de título, preço, grupo e link). A comparação usa regras fixas, sem IA, e lê apenas texto (não lê imagens).
 
@@ -38,3 +38,7 @@ Além do `TG_CHATS`, o radar lê uma lista extra guardada no banco (`promo_confi
 **Desconectar:** no Telegram, Configurações → Dispositivos → encerre a sessão criada, e apague os Secrets no GitHub.
 
 O GitHub pode desativar agendamentos de repositórios sem atividade por 60 dias; reative na aba Actions.
+
+## Melhor momento para comprar
+
+Quando uma oferta das últimas 12 horas fica bem abaixo do preço habitual (site e Telegram juntos, com pelo menos 3 dias anteriores) ou dentro do seu preço-alvo, o Discord recebe o aviso 🟢 **Melhor momento para comprar**. O mesmo preço só é repetido depois de 48 horas.
