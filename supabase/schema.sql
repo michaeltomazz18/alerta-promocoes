@@ -153,10 +153,10 @@ $$;
 revoke all on function public.promo_disparar_telegram() from public, anon, authenticated;
 select cron.schedule('promo-telegram-30min', '2,32 * * * *', 'select public.promo_disparar_telegram()');
 
--- Botão "Buscar no Telegram agora"
+-- Botão "Buscar no Telegram agora": o envio ocorre depois do commit, por isso o status é lido em outra chamada
 create function public.promo_buscar_telegram() returns text
 language plpgsql security definer set search_path = '' as $$
-declare t text; pedido bigint; s int;
+declare t text; pedido bigint;
 begin
   if not exists (select 1 from public.promo_donos where user_id = auth.uid()) then raise exception 'não autorizado'; end if;
   select github_token into t from public.promo_config where user_id = auth.uid();
@@ -166,9 +166,14 @@ begin
     headers := jsonb_build_object('Authorization', 'Bearer ' || t, 'Accept', 'application/vnd.github+json',
       'Content-Type', 'application/json', 'User-Agent', 'radar-de-promocoes'),
     body := '{"ref":"main","inputs":{"completa":"true"}}'::jsonb);
-  perform pg_sleep(3);
-  select status_code into s from net._http_response where id = pedido;
-  return case when s = 204 then 'ok' else 'erro' end;
+  return pedido::text;
 end $$;
 revoke all on function public.promo_buscar_telegram() from public, anon;
 grant execute on function public.promo_buscar_telegram() to authenticated;
+create function public.promo_buscar_status(pedido bigint) returns int
+language sql security definer set search_path = '' as $$
+  select status_code from net._http_response r
+  where r.id = pedido and exists (select 1 from public.promo_donos where user_id = auth.uid())
+$$;
+revoke all on function public.promo_buscar_status(bigint) from public, anon;
+grant execute on function public.promo_buscar_status(bigint) to authenticated;

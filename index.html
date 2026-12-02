@@ -334,7 +334,10 @@ $("fGit").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target;
 $("buscarTg").onclick = (ev) => ocupado(ev.target, async () => {
   const r = await sb.rpc("promo_buscar_telegram"); ok(r);
   if (r.data === "sem_chave") throw new Error("Salve primeiro a chave do GitHub (campo abaixo)");
-  if (r.data !== "ok") throw new Error("O GitHub não aceitou o pedido. Confira se a chave ainda vale e tem permissão em Actions");
+  // o envio só acontece depois que a chamada termina: espera um pouco e confere a resposta do GitHub
+  let codigo = null;
+  for (let i = 0; i < 5 && codigo == null; i++) { await new Promise((f) => setTimeout(f, 2000)); const s = await sb.rpc("promo_buscar_status", { pedido: Number(r.data) }); ok(s); codigo = s.data; }
+  if (codigo != null && codigo !== 204) throw new Error("O GitHub não aceitou o pedido. Confira se a chave ainda vale e tem permissão em Actions");
   aviso("Busca iniciada. Leva cerca de 1 a 3 minutos: as ofertas chegam no Discord e aparecem nos cartões (recarregue a página depois).");
 });
 $("resumo").onclick = (ev) => ocupado(ev.target, async () => { aviso("Atualizando preços e montando o resumo…"); await chamar({ resumo: true }); await carregar(); aviso("Resumo enviado. Confira o Discord."); });
