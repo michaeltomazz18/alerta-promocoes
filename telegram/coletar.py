@@ -22,6 +22,8 @@ CHAVE_PUBLICA = "sb_publishable_mtYJbQ5uUC-XqibBjtkY5Q_kr-aExN0"  # a mesma que 
 # O disparo automático do radar (a cada 30 minutos) pede a busca curta
 COMPLETA = os.environ.get("GITHUB_EVENT_NAME") in ("push", "workflow_dispatch") and os.environ.get("BUSCA_COMPLETA") != "false"
 JANELA = timedelta(hours=48 if COMPLETA else 6)
+# Busca pedida pelo botão do site: no fim, o Discord recebe um resumo mesmo sem oferta nova
+MANUAL = COMPLETA and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
 LIMITE_POR_GRUPO = 1500 if COMPLETA else 400
 
 
@@ -64,9 +66,9 @@ def corresponde(escolha, d):
     return bool(procurado) and procurado == nome
 
 
-def enviar(mensagens, chave, fim):
+def enviar(mensagens, chave, fim, lidas=0):
     pedido = urllib.request.Request(
-        URL, data=json.dumps({"mensagens": mensagens, "fim": fim}).encode(),
+        URL, data=json.dumps({"mensagens": mensagens, "fim": fim, "manual": MANUAL, "lidas": lidas}).encode(),
         headers={"Content-Type": "application/json", "x-telegram-chave": chave},
     )
     with urllib.request.urlopen(pedido, timeout=120) as resposta:
@@ -123,7 +125,7 @@ def main():
     novas = avisos = falhas = 0
     lotes = [mensagens[i:i + 200] for i in range(0, len(mensagens), 200)] or [[]]
     for n, lote in enumerate(lotes, 1):  # o aviso sai só no último lote, com o menor preço de cada produto
-        r = enviar(lote, os.environ["RADAR_CHAVE"], fim=n == len(lotes))
+        r = enviar(lote, os.environ["RADAR_CHAVE"], fim=n == len(lotes), lidas=len(mensagens))
         novas += r["novas"]
         avisos += r["avisos"]
         falhas += r["falhas"]

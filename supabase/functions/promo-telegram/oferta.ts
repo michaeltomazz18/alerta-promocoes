@@ -122,6 +122,29 @@ export function montarAviso(item: { nome: string }, r: { preco: number }, link?:
   return `**${limpar(item.nome).slice(0, 150)}**: ${brl(r.preco)}` + (valido ? `\n[Ver oferta](<${link}>)` : "");
 }
 
+// Resumo enviado quando a busca é pedida pelo botão: a melhor oferta de cada produto nas últimas 48 horas
+// deno-lint-ignore no-explicit-any
+export function montarResumoBusca(itens: any[], ofertas: any[], lidas: number): string[] {
+  const nomeSeguro = (s: unknown) => String(s ?? "").replace(/[*_~`|<>\[\]\\]/g, "").replace(/\s+/g, " ").trim();
+  const cabecalho = `📲 **Busca no Telegram concluída**\n${Number.isFinite(lidas) && lidas > 0 ? `${lidas} mensagens lidas. ` : ""}Melhor oferta de cada produto nas últimas 48 horas:`;
+  const linhas = itens.map((item) => {
+    const o = ofertas.find((x) => x.item_id === item.id);
+    const nome = `**${limpar(item.nome).slice(0, 80)}**`;
+    if (!o) return `${nome}: nenhuma oferta encontrada`;
+    const link = typeof o.link === "string" && /^https:\/\/t\.me\/[A-Za-z0-9_\/]+$/.test(o.link) ? ` · [Ver oferta](<${o.link}>)` : "";
+    const grupo = nomeSeguro(o.chat_nome).slice(0, 40);
+    return `${nome}: ${brl(Number(o.preco))}${grupo ? ` (${grupo})` : ""}${link}`;
+  });
+  const saida: string[] = [];
+  let atual = cabecalho;
+  for (const l of linhas) {
+    if (atual.length + l.length + 1 > 1900) { saida.push(atual); atual = "📲 **Busca no Telegram** (continuação)"; }
+    atual += `\n${l}`;
+  }
+  saida.push(atual);
+  return saida;
+}
+
 export const VALIDADE = 48 * 3600_000; // depois disso a oferta deixa de ser "a atual"
 
 // Para cada produto, a mensagem mais barata do lote que supera a melhor oferta ainda válida.

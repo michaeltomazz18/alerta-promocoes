@@ -41,7 +41,7 @@ O GitHub pode desativar agendamentos de repositórios sem atividade por 60 dias;
 
 ## Buscar agora e ler todos os grupos
 
-O botão **Buscar no Telegram agora** (no site) inicia uma busca completa das últimas 48 horas. Ele usa a chave do GitHub salva no site.
+O botão **Buscar no Telegram agora** (no site) inicia uma busca completa das últimas 48 horas e, no fim, envia ao Discord um resumo com a melhor oferta de cada produto (ou "nenhuma oferta encontrada"), mesmo quando não há novidade. Ele usa a chave do GitHub salva no site.
 Uma linha `todos` na lista de grupos (TG_CHATS ou a lista extra) lê todos os grupos e canais da conta, nunca conversas privadas. As mensagens não são gravadas: só ficam as ofertas que combinam com seus produtos.
 
 ## Melhor momento para comprar

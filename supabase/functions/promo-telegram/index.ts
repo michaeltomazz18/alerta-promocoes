@@ -1,6 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { melhorMomento, montarMomento } from "./momento.ts";
-import { melhoresDoLote, montarAviso, normalizar, VALIDADE } from "./oferta.ts";
+import { melhoresDoLote, montarAviso, montarResumoBusca, normalizar, VALIDADE } from "./oferta.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -96,6 +96,14 @@ Deno.serve(async (req) => {
       if (!(await enviar(montarAviso(item, { preco: Number(p.preco) }, p.link)))) { falhas++; continue; }
       avisos++;
       await marcar(p.item_id);
+    }
+
+    // 3) Busca pedida pelo botão: sempre responde, mesmo sem novidade
+    if (corpo.manual === true) {
+      const atuais = await db.from("promo_tg_vistos").select("item_id,preco,chat_nome,link").eq("user_id", config.user_id)
+        .eq("oculto", false).not("titulo", "is", null).gte("criado_em", desde).order("preco").limit(1000);
+      if (atuais.error) falhas++;
+      else for (const texto of montarResumoBusca(itens.data, atuais.data, Number(corpo.lidas))) if (!(await enviar(texto))) { falhas++; break; }
     }
   }
   return json({ ok: true, novas, avisos: avisos + momentos, momentos, falhas });
