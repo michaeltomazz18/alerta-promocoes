@@ -15,6 +15,11 @@ export function ehConjunto(textoOriginal: string, textoNormalizado: string, nome
   const t = ` ${textoNormalizado} `, n = ` ${nomeNormalizado} `;
   const montado = / (pc gamer|pc completo|computador|notebook|laptop) /;
   if (montado.test(t) && !montado.test(n)) return true;
+  // máquina completa (notebook, PC): cita processador junto com tela, SSD, RAM ou Windows, e o que se procura não é o processador
+  const processador = / (core ultra|intel core|core i[3579]|ryzen [3579]) /;
+  if (processador.test(t) && (/ (tela|ssd|windows|ram|notebook|gamer) /.test(t) || /\d\s*(gb|tb) ram|ram \d/.test(t)) &&
+      !processador.test(n) && !CPU.test(n) && !n.includes(" processador ")) return true;
+  if (/ (predator|helios|nitro|legion|loq|ideapad|vivobook|alienware|zephyrus|victus|omen|katana|cyborg|thinkpad|inspiron) /.test(t) && !/ (predator|helios|nitro|legion|loq|ideapad|vivobook|alienware|zephyrus|victus|omen|katana|cyborg|thinkpad|inspiron) /.test(n)) return true;
   // em memórias, "kit" costuma ser só o par de módulos
   if (/ (kit|combo) /.test(t) && !/ (kit|combo) | ddr\d/.test(n)) return true;
   if (/ (kit|combo) (de )?(upgrade|processador|placa) /.test(t) && !/ (kit|combo) /.test(n)) return true;
