@@ -75,7 +75,7 @@ a{color:var(--ac);overflow-wrap:anywhere}
       <h2>Ofertas do Telegram</h2>
       <label>Chave de conexão (RADAR_CHAVE)<input name="chave" type="password" autocomplete="off"></label>
       <p class="mu">Gerada ao conectar sua conta. <a href="https://github.com/michaeltomazz18/alerta-promocoes/tree/main/telegram" target="_blank" rel="noopener noreferrer">Ver o passo a passo</a>. Nunca cole aqui o código de login ou a sessão do Telegram.</p>
-      <button>Salvar</button>
+      <div class="linha"><button>Salvar</button><button type="button" class="sec" id="buscarTg">Buscar no Telegram agora</button></div>
     </form>
 
     <form id="fGit" class="card">
@@ -331,6 +331,12 @@ $("fGit").onsubmit = (ev) => { ev.preventDefault(); const f = ev.target;
     f.reset(); estadoGit(!!v); aviso(v ? "Chave salva. A próxima busca sai no minuto 02 ou 32." : "Chave removida.");
   });
 };
+$("buscarTg").onclick = (ev) => ocupado(ev.target, async () => {
+  const r = await sb.rpc("promo_buscar_telegram"); ok(r);
+  if (r.data === "sem_chave") throw new Error("Salve primeiro a chave do GitHub (campo abaixo)");
+  if (r.data !== "ok") throw new Error("O GitHub não aceitou o pedido. Confira se a chave ainda vale e tem permissão em Actions");
+  aviso("Busca iniciada. Leva cerca de 1 a 3 minutos: as ofertas chegam no Discord e aparecem nos cartões (recarregue a página depois).");
+});
 $("resumo").onclick = (ev) => ocupado(ev.target, async () => { aviso("Atualizando preços e montando o resumo…"); await chamar({ resumo: true }); await carregar(); aviso("Resumo enviado. Confira o Discord."); });
 $("testar").onclick = (ev) => ocupado(ev.target, async () => { await chamar({ testar: true }); aviso("Teste enviado. Confira o Discord."); });
 

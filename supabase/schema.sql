@@ -152,3 +152,23 @@ language sql security definer set search_path = '' as $$
 $$;
 revoke all on function public.promo_disparar_telegram() from public, anon, authenticated;
 select cron.schedule('promo-telegram-30min', '2,32 * * * *', 'select public.promo_disparar_telegram()');
+
+-- Botão "Buscar no Telegram agora"
+create function public.promo_buscar_telegram() returns text
+language plpgsql security definer set search_path = '' as $$
+declare t text; pedido bigint; s int;
+begin
+  if not exists (select 1 from public.promo_donos where user_id = auth.uid()) then raise exception 'não autorizado'; end if;
+  select github_token into t from public.promo_config where user_id = auth.uid();
+  if t is null then return 'sem_chave'; end if;
+  pedido := net.http_post(
+    url := 'https://api.github.com/repos/michaeltomazz18/alerta-promocoes/actions/workflows/telegram.yml/dispatches',
+    headers := jsonb_build_object('Authorization', 'Bearer ' || t, 'Accept', 'application/vnd.github+json',
+      'Content-Type', 'application/json', 'User-Agent', 'radar-de-promocoes'),
+    body := '{"ref":"main","inputs":{"completa":"true"}}'::jsonb);
+  perform pg_sleep(3);
+  select status_code into s from net._http_response where id = pedido;
+  return case when s = 204 then 'ok' else 'erro' end;
+end $$;
+revoke all on function public.promo_buscar_telegram() from public, anon;
+grant execute on function public.promo_buscar_telegram() to authenticated;

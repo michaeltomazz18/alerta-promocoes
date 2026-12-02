@@ -39,6 +39,11 @@ Além do `TG_CHATS`, o radar lê uma lista extra guardada no banco (`promo_confi
 
 O GitHub pode desativar agendamentos de repositórios sem atividade por 60 dias; reative na aba Actions.
 
+## Buscar agora e ler todos os grupos
+
+O botão **Buscar no Telegram agora** (no site) inicia uma busca completa das últimas 48 horas. Ele usa a chave do GitHub salva no site.
+Uma linha `todos` na lista de grupos (TG_CHATS ou a lista extra) lê todos os grupos e canais da conta, nunca conversas privadas. As mensagens não são gravadas: só ficam as ofertas que combinam com seus produtos.
+
 ## Melhor momento para comprar
 
 Quando uma oferta das últimas 12 horas fica bem abaixo do preço habitual (site e Telegram juntos, com pelo menos 3 dias anteriores) ou dentro do seu preço-alvo, o Discord recebe o aviso 🟢 **Melhor momento para comprar**. O mesmo preço só é repetido depois de 48 horas.

@@ -46,6 +46,8 @@ def ler_escolhas(valor):
 
 
 def corresponde(escolha, d):
+    if escolha.strip().lower() in ("*", "todos"):  # todos os grupos e canais da conta (nunca conversas privadas)
+        return bool(d.is_group or d.is_channel)
     if re.fullmatch(r"-?\d+", escolha):
         return d.id == int(escolha)
     if not (d.is_group or d.is_channel):  # nomes nunca selecionam conversas privadas
