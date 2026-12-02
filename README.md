@@ -18,3 +18,8 @@ Settings → Pages → Source: "Deploy from a branch" → `main` / `(root)`.
 
 O banco divide um projeto Supabase com outro sistema; tudo daqui usa o prefixo `promo_`.
 A senha de acesso não fica neste repositório. A chave presente no `index.html` é a chave pública do Supabase.
+
+## Modelos parecidos e compras do exterior
+
+- Se o nome tem um número de modelo (ex.: RTX 5070), anúncios da versão Ti, Super, XT, XTX ou GRE só valem se você escreveu isso no nome.
+- Lojas do exterior (AliExpress, eBay, Amazon.com, Temu, Shein, Newegg e semelhantes) têm o imposto estimado somado ao preço e aparecem como "importado, com imposto estimado". A conta usa o dólar do dia, imposto federal de 60% menos US$ 20 acima de US$ 50 (sem imposto federal até esse valor) e ICMS de 20%. É uma estimativa: não inclui frete e as regras mudaram em 2026.

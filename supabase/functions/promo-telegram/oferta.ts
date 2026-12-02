@@ -23,6 +23,13 @@ export function ehConjunto(textoOriginal: string, textoNormalizado: string, nome
   const procuraPlaca = !procuraCpu && PLACA_MAE.test(n);
   return (procuraCpu && PLACA_MAE.test(t)) || (procuraPlaca && CPU.test(t));
 }
+// Versão diferente do mesmo número de modelo (5070 Ti, 5070 Super, 7800 XT...) só vale se foi pedida
+const VARIACOES = ["ti", "super", "xt", "xtx", "gre"];
+export function outraVariacao(textoNormalizado: string, nomeNormalizado: string): boolean {
+  const t = ` ${textoNormalizado} `, termos = nomeNormalizado.split(" ");
+  return termos.filter((x) => /^\d{3,4}$/.test(x)).some((m) =>
+    VARIACOES.some((v) => !termos.includes(v) && (t.includes(` ${m} ${v} `) || t.includes(` ${m}${v} `))));
+}
 const DESCARTAR = / (usado|seminovo|recondicionado|remanufaturado|open box) /;
 
 // Os termos precisam estar em até 3 linhas seguidas, para não misturar produtos de uma lista
@@ -38,7 +45,7 @@ export function combina(texto: string, nome: string): { cor: boolean } | null {
   const linhas = texto.split("\n").map(normalizar).filter(Boolean);
   for (let i = 0; i < linhas.length; i++) {
     const trecho = ` ${linhas.slice(i, i + 3).join(" ")} `;
-    if (!termos.every((t) => trecho.includes(` ${t} `))) continue;
+    if (!termos.every((t) => trecho.includes(` ${t} `)) || outraVariacao(trecho.trim(), procurado)) continue;
     if (!cor) return { cor: true };
     if ([cor, ...(APELIDOS[cor] ?? [])].some((v) => trecho.includes(` ${v} `))) return { cor: true };
     if (!CITA_COR.test(trecho)) return { cor: false };

@@ -37,10 +37,43 @@ export function ehConjunto(textoOriginal: string, textoNormalizado: string, nome
   return (procuraCpu && PLACA_MAE.test(t)) || (procuraPlaca && CPU.test(t));
 }
 
+// Versão diferente do mesmo número de modelo (5070 Ti, 5070 Super, 7800 XT...) só vale se foi pedida
+const VARIACOES = ["ti", "super", "xt", "xtx", "gre"];
+export function outraVariacao(textoNormalizado: string, nomeNormalizado: string): boolean {
+  const t = ` ${textoNormalizado} `, termos = nomeNormalizado.split(" ");
+  return termos.filter((x) => /^\d{3,4}$/.test(x)).some((m) =>
+    VARIACOES.some((v) => !termos.includes(v) && (t.includes(` ${m} ${v} `) || t.includes(` ${m}${v} `))));
+}
+
+// Lojas que vendem do exterior: o preço anunciado não inclui imposto de importação nem ICMS
+const EXTERIOR = ["aliexpress", "ebay", "banggood", "temu", "shein", "dhgate", "alibaba", "newegg", "b&h", "bestbuy", "best buy",
+  "walmart", "gearbest", "ubuy", "lightinthebox", "micro center"];
+export function ehExterior(loja: string): boolean {
+  const l = loja.toLowerCase().trim();
+  return l === "amazon.com" || l === "amazon us" || EXTERIOR.some((x) => l.includes(x));
+}
+// Estimativa pelas regras do Remessa Conforme (2026): até US$ 50 sem imposto federal; acima, 60% menos US$ 20 de dedução.
+// ICMS de 20% "por dentro" (17% a 20% conforme o estado; usa o maior para não subestimar). Não inclui frete.
+export const COTACAO_PADRAO = 5.5;
+export function comImposto(preco: number, cambio: number): number {
+  const federal = preco / cambio <= 50 ? 0 : Math.max(0, 0.6 * preco - 20 * cambio);
+  return Math.round((preco + federal) / (1 - 0.2) * 100) / 100;
+}
+let cotacao: { valor: number; em: number } | null = null;
+export async function cotacaoDolar(): Promise<number> {
+  if (cotacao && Date.now() - cotacao.em < 3600_000) return cotacao.valor;
+  try {
+    const r = await fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL", { signal: AbortSignal.timeout(8000) });
+    const v = Number((await r.json())?.USDBRL?.ask);
+    if (v > 3 && v < 10) { cotacao = { valor: v, em: Date.now() }; return v; }
+  } catch { /* usa a cotação padrão */ }
+  return COTACAO_PADRAO;
+}
+
 const DESCARTAR = ["usado", "seminovo", "recondicionado", "remanufaturado", "open box"];
 
 // deno-lint-ignore no-explicit-any
-export function escolherOferta(resultados: any[], consulta: string, alvo: number | null, semCor = false): Oferta | null {
+export function escolherOferta(resultados: any[], consulta: string, alvo: number | null, semCor = false, cambio = COTACAO_PADRAO): Oferta | null {
   const nome = normalizar(consulta);
   const memoria = /\bddr\d/.test(nome); // em memórias, os anúncios variam entre "Memória", "RAM" ou nenhum dos dois
   const termos = nome.split(" ").filter((t) => !OPCIONAIS.includes(t) && !(memoria && (t === "ram" || t === "memoria"))
@@ -55,8 +88,11 @@ export function escolherOferta(resultados: any[], consulta: string, alvo: number
     if (!termos.every((t) => [t, ...(APELIDOS[t] ?? [])].some((v) => palavras.includes(` ${v} `)))) continue;
     if (semCor && CITA_COR.test(palavras)) continue; // se o anúncio cita uma cor, ela precisa ser a pedida
     if (DESCARTAR.some((d) => palavras.includes(` ${d} `) && !termos.includes(d))) continue;
-    if (ehConjunto(titulo, palavras.trim(), nome)) continue;
-    compativeis.push({ preco, titulo, loja: String(r.source ?? "Loja"), url });
+    if (ehConjunto(titulo, palavras.trim(), nome) || outraVariacao(palavras.trim(), nome)) continue;
+    const loja = String(r.source ?? "Loja");
+    const exterior = ehExterior(loja);
+    compativeis.push({ preco: exterior ? comImposto(preco, cambio) : preco, titulo,
+      loja: exterior ? `${loja} (importado, com imposto estimado)` : loja, url });
   }
   if (!compativeis.length) return null;
   // muito abaixo do esperado costuma ser acessório, anúncio errado ou golpe
@@ -96,16 +132,18 @@ export function tentativas(consulta: string, anterior?: string | null): string[]
 export async function buscarPorNome(consulta: string, alvo: number | null, chave: string, anterior?: string | null,
   procurar: (termo: string, chave: string) => Promise<unknown[]> = pesquisar): Promise<Oferta | null> {
   const vistos: { termo: string; resultados: unknown[] }[] = [];
+  let cambio = 0; // só consulta o dólar se aparecer loja do exterior
+  const dolar = async (rs: unknown[]) => cambio ||= rs.some((r) => ehExterior(String((r as { source?: unknown })?.source ?? ""))) ? await cotacaoDolar() : 0;
   for (const termo of tentativas(consulta, anterior)) {
     const resultados = await procurar(termo, chave);
-    const oferta = escolherOferta(resultados, consulta, alvo);
+    const oferta = escolherOferta(resultados, consulta, alvo, false, (await dolar(resultados)) || COTACAO_PADRAO);
     if (oferta) return { ...oferta, termo };
     vistos.push({ termo, resultados });
   }
   // Pediu uma cor e nenhum título confirma: usa anúncios que não citam cor nenhuma, com aviso (sem gastar buscas)
   if (!normalizar(consulta).split(" ").some((t) => CORES_PEDIDAS.includes(t))) return null;
   for (const v of vistos) {
-    const oferta = escolherOferta(v.resultados, consulta, alvo, true);
+    const oferta = escolherOferta(v.resultados, consulta, alvo, true, cambio || COTACAO_PADRAO);
     if (oferta) return { ...oferta, mercado: undefined, termo: v.termo, corNaoConfirmada: true };
   }
   return null;
